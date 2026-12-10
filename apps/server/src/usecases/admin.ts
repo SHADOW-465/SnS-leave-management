@@ -9,7 +9,9 @@
  * or managing director role. The last active administrator cannot be removed.
  */
 import { generateTemporaryPassword, hashPassword } from '@sns/auth';
-import { uniqueUsername } from '../username.js';
+import { syncUsernameToCode, uniqueUsername } from '../username.js';
+import { displayCode, nextEmployeeCode } from '../employee-code.js';
+import { visibleEmail } from '../internal-email.js';
 import { withTx } from '@sns/database';
 import {
   DomainError,
@@ -885,21 +887,6 @@ async function assertMayChangeAccount(ctx: RequestContext, userId: string): Prom
   assertMayGrantAdmin(false, [], roles);
 }
 
-function nextEmployeeCode(codes: string[]): string {
-  let prefix = 'SNS-';
-  let max = 1000;
-  for (const code of codes) {
-    const match = /^(.*?)(\d+)$/.exec(code);
-    if (!match) continue;
-    const n = Number(match[2]);
-    if (n >= max) {
-      max = n;
-      prefix = match[1] || 'SNS-';
-    }
-  }
-  return `${prefix}${max + 1}`;
-}
-
 export async function listUsers(ctx: RequestContext) {
   requirePrincipal(ctx);
   await authorizeAction(ctx, 'user.account.create', null);
@@ -967,6 +954,8 @@ export async function listUsers(ctx: RequestContext) {
   return {
     users: rows.map((u) => ({
       ...u,
+      email: visibleEmail(u.email),
+      employeeCode: displayCode(u.employeeCode),
       isDisabled: Number(u.isDisabled) === 1,
       mustChangePassword: Number(u.mustChangePassword) === 1,
       activeSessions: Number(u.activeSessions),
@@ -982,7 +971,7 @@ export async function listUsers(ctx: RequestContext) {
     ),
     roles: ROLE_CODES.map((code) => ({ code, ...ROLE_INFO[code] })),
     // Employees who cannot sign in yet — the admin creates their login from here.
-    withoutAccount: (await ctx.sqlite
+    withoutAccount: ((await ctx.sqlite
       .prepare(
         `SELECT e.id AS "employeeId", e.employee_code AS code,
                 e.first_name || ' ' || e.last_name AS name, e.work_email AS email,
@@ -998,7 +987,7 @@ export async function listUsers(ctx: RequestContext) {
       name: string;
       email: string;
       departmentName: string;
-    }[],
+    }[]).map((w) => ({ ...w, code: displayCode(w.code), email: visibleEmail(w.email) })),
   };
 }
 
@@ -1368,6 +1357,7 @@ export async function updateAccount(
     }
   }
   const version = Number(employee.version) + 1;
+  let usernameNote: string | null = null;
   await withTx(ctx.sqlite, async () => {
     const bump = await ctx.sqlite
       .prepare(
@@ -1404,6 +1394,9 @@ export async function updateAccount(
           ? [email, username, ctx.now, p.userId, userId]
           : [email, ctx.now, p.userId, userId]),
       );
+    if (code !== employee.code && !username) {
+      usernameNote = (await syncUsernameToCode(ctx.sqlite, employee.id, employee.code, code)).note;
+    }
     await audit(
       ctx,
       'employee.updated',
@@ -1418,7 +1411,11 @@ export async function updateAccount(
       { employeeCode: code, firstName, lastName, workEmail: email },
     );
   });
-  return { ok: true, version, message: `${firstName} ${lastName} was updated.` };
+  return {
+    ok: true,
+    version,
+    message: `${firstName} ${lastName} was updated.${usernameNote ? ` ${usernameNote}` : ''}`,
+  };
 }
 
 /**

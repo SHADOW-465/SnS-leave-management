@@ -1,5 +1,7 @@
 import { generateTemporaryPassword, hashPassword } from '@sns/auth';
-import { uniqueUsername } from '../username.js';
+import { syncUsernameToCode, uniqueUsername } from '../username.js';
+import { displayCode } from '../employee-code.js';
+import { uniqueInternalEmail, visibleEmail } from '../internal-email.js';
 import { withTx } from '@sns/database';
 import { DomainError, ROLE_CODES, assertNoManagerCycle, newId, type RoleCode } from '@sns/domain';
 import { authorizeAction, graphFor, requirePrincipal, type RequestContext } from '../ctx.js';
@@ -11,6 +13,16 @@ import {
   authorizeReportingManagers,
   changeReportingManager,
 } from './admin.js';
+/** Hides internal stand-ins: a temporary ID reads "" (not assigned), a stand-in email reads "". */
+function maskEmployeeRow<T extends Record<string, unknown>>(r: T): T {
+  return {
+    ...r,
+    code_needs_assigning: displayCode(r.employee_code as string) === null,
+    employee_code: displayCode(r.employee_code as string) ?? '',
+    work_email: visibleEmail(r.work_email as string) ?? '',
+  };
+}
+
 export async function listEmployees(ctx: RequestContext, q: string) {
   const p = requirePrincipal(ctx);
   await authorizeAction(ctx, 'employee.read', p.employeeId);
@@ -51,7 +63,7 @@ export async function listEmployees(ctx: RequestContext, q: string) {
         return false;
       });
   const needle = q.trim().toLowerCase();
-  return filtered.filter((r) => {
+  return filtered.map(maskEmployeeRow).filter((r) => {
     if (!needle) return true;
     const blob =
       `${r.first_name} ${r.last_name} ${r.employee_code ?? ''} ${r.work_email ?? ''} ${r.phone ?? ''} ${r.department_name} ${r.team_name ?? ''} ${r.job_title_name ?? ''} ${r.manager_name ?? ''}`.toLowerCase();
@@ -86,7 +98,7 @@ export async function getEmployee(ctx: RequestContext, employeeId: string) {
     )
     .get(employeeId)) as Record<string, unknown> | undefined;
   if (!row) throw new DomainError('NOT_FOUND', 'Employee not found.', { httpStatus: 404 });
-  return row;
+  return maskEmployeeRow(row);
 }
 
 export async function updateEmployee(
@@ -247,6 +259,15 @@ export async function updateEmployee(
         input.expectedVersion,
       );
 
+    if (input.employeeCode && input.employeeCode !== existing.employee_code) {
+      await syncUsernameToCode(
+        ctx.sqlite,
+        employeeId,
+        existing.employee_code as string,
+        input.employeeCode,
+      );
+    }
+
     // If work email changed, update associated user_account email
     if (input.workEmail && input.workEmail !== existing.work_email) {
       await ctx.sqlite
@@ -308,7 +329,7 @@ export async function createEmployee(
     employeeCode: string;
     firstName: string;
     lastName: string;
-    workEmail: string;
+    workEmail?: string;
     joinedOn: string;
     probationEndOn?: string | null;
     locationId: string;
@@ -357,14 +378,16 @@ export async function createEmployee(
       httpStatus: 409,
     });
   }
+  const workEmail =
+    input.workEmail ?? (await uniqueInternalEmail(ctx.sqlite, input.employeeCode));
   const emailTaken = await ctx.sqlite
     .prepare(
       `SELECT id FROM employee WHERE LOWER(work_email) = LOWER(?)
        UNION SELECT id FROM user_account WHERE LOWER(email) = LOWER(?)`,
     )
-    .get(input.workEmail, input.workEmail);
+    .get(workEmail, workEmail);
   if (emailTaken) {
-    throw new DomainError('DUPLICATE', `Work email '${input.workEmail}' is already in use.`, {
+    throw new DomainError('DUPLICATE', `Work email '${workEmail}' is already in use.`, {
       httpStatus: 409,
     });
   }
@@ -389,7 +412,7 @@ export async function createEmployee(
   }
   const hash = temp ? await hashPassword(temp) : null;
   const username = input.createAccount
-    ? await uniqueUsername(ctx.sqlite, input.username || input.employeeCode || input.workEmail)
+    ? await uniqueUsername(ctx.sqlite, input.username || input.employeeCode || workEmail)
     : null;
   await withTx(ctx.sqlite, async () => {
     await ctx.sqlite
@@ -402,7 +425,7 @@ export async function createEmployee(
         input.employeeCode,
         input.firstName,
         input.lastName,
-        input.workEmail,
+        workEmail,
         input.probationEndOn && input.probationEndOn > ctx.today ? 'probation' : 'active',
         input.joinedOn,
         input.probationEndOn ?? null,
@@ -424,7 +447,7 @@ export async function createEmployee(
           `INSERT INTO user_account (id, employee_id, email, username, password_hash, password_algo, must_change_password, is_disabled, created_at, created_by, updated_at, updated_by)
            VALUES (?, ?, ?, ?, ?, 'argon2id', 1, 0, ?, ?, ?, ?)`,
         )
-        .run(userId, id, input.workEmail, username, hash, ctx.now, p.userId, ctx.now, p.userId);
+        .run(userId, id, workEmail, username, hash, ctx.now, p.userId, ctx.now, p.userId);
       for (const code of accountRoles) {
         const role = (await ctx.sqlite.prepare(`SELECT id FROM role WHERE code = ?`).get(code)) as
           { id: string } | undefined;

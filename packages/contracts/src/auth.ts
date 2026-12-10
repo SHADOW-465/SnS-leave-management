@@ -17,19 +17,19 @@ export const changePasswordBodySchema = z
   })
   .strict();
 
+/** The one password policy for a temporary password an administrator or HR chooses. */
+export const temporaryPasswordSchema = z
+  .string()
+  .min(12, 'The temporary password must be at least 12 characters.')
+  .max(200, 'The temporary password must be at most 200 characters.')
+  .refine(
+    (v) => v.trim().length === v.length,
+    'The temporary password cannot start or end with a space.',
+  );
+
 /** Body of an administrator / HR password reset. Omit the password to generate a random one. */
 export const resetPasswordBodySchema = z
-  .object({
-    temporaryPassword: z
-      .string()
-      .min(12, 'The temporary password must be at least 12 characters.')
-      .max(200, 'The temporary password must be at most 200 characters.')
-      .refine(
-        (v) => v.trim().length === v.length,
-        'The temporary password cannot start or end with a space.',
-      )
-      .optional(),
-  })
+  .object({ temporaryPassword: temporaryPasswordSchema.optional() })
   .strict();
 
 function isTimeZone(tz: string): boolean {

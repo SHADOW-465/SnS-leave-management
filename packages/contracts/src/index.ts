@@ -13,6 +13,7 @@ export {
   changePasswordBodySchema,
   loginBodySchema,
   resetPasswordBodySchema,
+  temporaryPasswordSchema,
   sessionViewSchema,
   setupBodySchema,
 } from './auth.js';
@@ -77,6 +78,9 @@ export {
   bulkHolidayBodySchema,
   createLoginBodySchema,
   updateAccountBodySchema,
+  bulkLoginsBodySchema,
+  loginResetBodySchema,
+  assignCodesBodySchema,
   holidayFileBodySchema,
   workWeekBodySchema,
   importHolidaysBodySchema,

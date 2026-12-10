@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { temporaryPasswordSchema } from './auth.js';
 import { isoDate, ulid } from './common.js';
 
 const note = z.string().trim().max(300).nullable().optional();
@@ -148,5 +149,33 @@ export const importHolidaysBodySchema = z
   .object({
     rows: z.array(importHolidayRowSchema).min(1).max(400),
     calendarId: ulid.optional(),
+  })
+  .strict();
+
+/** Create sign-ins for many employees at once, all with the same temporary password. */
+export const bulkLoginsBodySchema = z
+  .object({
+    employeeIds: z.array(ulid).min(1, 'Select at least one employee.').max(500),
+    temporaryPassword: temporaryPasswordSchema,
+  })
+  .strict();
+
+export const loginResetBodySchema = z.object({ temporaryPassword: temporaryPasswordSchema }).strict();
+
+/** Give employees real employee IDs; each item carries the version the admin saw. */
+export const assignCodesBodySchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            employeeId: ulid,
+            code: z.string().trim().min(2).max(40),
+            expectedVersion: z.number().int().min(1),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(500),
   })
   .strict();

@@ -2,6 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import {
   bulkHolidayBodySchema,
+  bulkLoginsBodySchema,
+  loginResetBodySchema,
+  assignCodesBodySchema,
   createLoginBodySchema,
   updateAccountBodySchema,
   holidayFileBodySchema,
@@ -55,6 +58,14 @@ import {
   revokeDevice,
   saveDevicePolicy,
 } from './usecases/devices.js';
+import {
+  assignEmployeeCodes,
+  bulkCreateLogins,
+  exportLoginList,
+  listLogins,
+  previewEmployeeCodes,
+  resetLoginPassword,
+} from './usecases/logins.js';
 
 /** Wraps a handler so every administrator route answers with the same envelope. */
 function handle(
@@ -190,6 +201,49 @@ export async function registerAdminRoutes(app: FastifyInstance) {
   app.post(
     '/api/v1/admin/users/:id/sign-out-everywhere',
     handle((req) => revokeUserSessions(req.ctx, param(req, 'id'), req.sessionTokenHash ?? null)),
+  );
+
+  // Logins: bulk create, reset and export. The temporary password only travels in the request
+  // and in the workbook returned once; it is never stored or logged.
+  app.get(
+    '/api/v1/admin/logins',
+    handle((req) => listLogins(req.ctx)),
+  );
+  app.post(
+    '/api/v1/admin/logins/bulk',
+    handle((req) => bulkCreateLogins(req.ctx, body(bulkLoginsBodySchema, req))),
+  );
+  app.get('/api/v1/admin/logins/export.xlsx', async (req, reply) => {
+    try {
+      const { buffer, filename } = await exportLoginList(req.ctx);
+      return reply
+        .header(
+          'content-type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        .header('content-disposition', `attachment; filename="${filename}"`)
+        .send(buffer);
+    } catch (err) {
+      return sendError(req, reply, err);
+    }
+  });
+  app.post(
+    '/api/v1/admin/logins/:employeeId/reset',
+    handle((req) =>
+      resetLoginPassword(
+        req.ctx,
+        param(req, 'employeeId'),
+        body(loginResetBodySchema, req).temporaryPassword,
+      ),
+    ),
+  );
+  app.get(
+    '/api/v1/admin/employee-codes/preview',
+    handle((req) => previewEmployeeCodes(req.ctx)),
+  );
+  app.post(
+    '/api/v1/admin/employee-codes/assign',
+    handle((req) => assignEmployeeCodes(req.ctx, body(assignCodesBodySchema, req).items)),
   );
 
   // Allowances and the calendar in bulk

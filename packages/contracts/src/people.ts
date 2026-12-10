@@ -8,7 +8,8 @@ export const createEmployeeBodySchema = z
     employeeCode: z.string().min(2).max(40),
     firstName: z.string().min(1).max(80),
     lastName: z.string().min(1).max(80),
-    workEmail: email,
+    /** Optional: people with no company email yet are stored with an internal stand-in. */
+    workEmail: email.optional(),
     joinedOn: isoDate,
     probationEndOn: isoDate.nullable().optional(),
     locationId: ulid,

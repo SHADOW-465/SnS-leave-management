@@ -71,3 +71,21 @@ export function formatRelativeTime(iso: string | null | undefined): string {
     return formatDateTime(iso);
   }
 }
+
+/** The catch-all department is not a real one: say "No department". */
+export function departmentLabel(name: string | null | undefined): string {
+  return !name || name.trim().toLowerCase() === 'general' ? 'No department' : name;
+}
+
+/** Saves a base64 file the server returned (e.g. the Excel sheet) to the Downloads folder. */
+export function downloadBase64(base64: string, filename: string, mime: string): void {
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

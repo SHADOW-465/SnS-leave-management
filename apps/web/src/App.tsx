@@ -1,29 +1,60 @@
-import { ApprovalRoutingPage } from './pages/ApprovalRouting.js';
-import { AllowancesPage } from './pages/Allowances.js';
-import { UsersPage } from './pages/Users.js';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ErrorState, Skeleton } from '@sns/ui';
 import { api, ApiError, can, type Me } from './api.js';
 import { LoginPage } from './pages/Login.js';
 import { SetupPage } from './pages/Setup.js';
 import { Shell } from './pages/Shell.js';
-import { HomePage } from './pages/Home.js';
-import { ApplyPage } from './pages/Apply.js';
-import { QueuePage } from './pages/Queue.js';
-import { CalendarPage } from './pages/Calendar.js';
-import { TeamPage } from './pages/Team.js';
-import { PeoplePage } from './pages/People.js';
-import { ReportsPage } from './pages/Reports.js';
-import { AuditPage } from './pages/Audit.js';
-import { SettingsPage } from './pages/Settings.js';
-import { AttendancePage } from './pages/Attendance.js';
+import { ErrorBoundary } from './ErrorBoundary.js';
 import { PasswordPage } from './pages/Password.js';
-import { ProfilePage } from './pages/Profile.js';
-import { TransactionsPage } from './pages/Transactions.js';
-import { DevicesPage } from './pages/Devices.js';
+
+// Each page is its own chunk, fetched when first visited, so sign-in and Home stay light.
+const ApprovalRoutingPage = lazy(() =>
+  import('./pages/ApprovalRouting.js').then((m) => ({ default: m.ApprovalRoutingPage })),
+);
+const AllowancesPage = lazy(() =>
+  import('./pages/Allowances.js').then((m) => ({ default: m.AllowancesPage })),
+);
+const UsersPage = lazy(() => import('./pages/Users.js').then((m) => ({ default: m.UsersPage })));
+const LoginsPage = lazy(() => import('./pages/Logins.js').then((m) => ({ default: m.LoginsPage })));
+const HomePage = lazy(() => import('./pages/Home.js').then((m) => ({ default: m.HomePage })));
+const ApplyPage = lazy(() => import('./pages/Apply.js').then((m) => ({ default: m.ApplyPage })));
+const QueuePage = lazy(() => import('./pages/Queue.js').then((m) => ({ default: m.QueuePage })));
+const CalendarPage = lazy(() =>
+  import('./pages/Calendar.js').then((m) => ({ default: m.CalendarPage })),
+);
+const TeamPage = lazy(() => import('./pages/Team.js').then((m) => ({ default: m.TeamPage })));
+const PeoplePage = lazy(() => import('./pages/People.js').then((m) => ({ default: m.PeoplePage })));
+const ReportsPage = lazy(() =>
+  import('./pages/Reports.js').then((m) => ({ default: m.ReportsPage })),
+);
+const AuditPage = lazy(() => import('./pages/Audit.js').then((m) => ({ default: m.AuditPage })));
+const SettingsPage = lazy(() =>
+  import('./pages/Settings.js').then((m) => ({ default: m.SettingsPage })),
+);
+const AttendancePage = lazy(() =>
+  import('./pages/Attendance.js').then((m) => ({ default: m.AttendancePage })),
+);
+const ProfilePage = lazy(() =>
+  import('./pages/Profile.js').then((m) => ({ default: m.ProfilePage })),
+);
+const TransactionsPage = lazy(() =>
+  import('./pages/Transactions.js').then((m) => ({ default: m.TransactionsPage })),
+);
+const DevicesPage = lazy(() =>
+  import('./pages/Devices.js').then((m) => ({ default: m.DevicesPage })),
+);
 
 export function App() {
+  return (
+    <ErrorBoundary scope="app">
+      <AppInner />
+    </ErrorBoundary>
+  );
+}
+
+function AppInner() {
   const setup = useQuery({
     queryKey: ['setup'],
     queryFn: () =>
@@ -74,66 +105,88 @@ export function App() {
 
   return (
     <Shell me={me.data}>
-      <Routes>
-        <Route path="/" element={<HomePage me={me.data} />} />
-        <Route path="/apply" element={<ApplyPage me={me.data} />} />
-        <Route path="/requests" element={<QueuePage me={me.data} />} />
-        <Route path="/requests/:id" element={<QueuePage me={me.data} />} />
-        <Route path="/approvals" element={<QueuePage me={me.data} />} />
-        <Route path="/approvals/:id" element={<QueuePage me={me.data} />} />
-        <Route path="/calendar" element={<CalendarPage me={me.data} />} />
-        <Route path="/team" element={<TeamPage weekendDays={me.data.weekendDays} />} />
-        <Route
-          path="/people"
-          element={
-            can(me.data, 'employee.read:company') ||
-            can(me.data, 'employee.read:reports_recursive') ? (
-              <PeoplePage me={me.data} />
-            ) : (
-              <Navigate to="/" replace />
-            )
-          }
-        />
-        <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/audit" element={<AuditPage />} />
-        <Route path="/settings" element={<SettingsPage me={me.data} />} />
-        <Route path="/attendance" element={<AttendancePage me={me.data} />} />
-        <Route
-          path="/admin/routing"
-          element={
-            can(me.data, 'approval.routing.manage') || can(me.data, 'employee.update:company') ? (
-              <ApprovalRoutingPage me={me.data} />
-            ) : (
-              <Navigate to="/" replace />
-            )
-          }
-        />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/password" element={<PasswordPage me={me.data} voluntary />} />
-        <Route path="/transactions" element={<TransactionsPage me={me.data} />} />
-        <Route path="/allowances" element={<AllowancesPage />} />
-        <Route
-          path="/admin/devices"
-          element={
-            can(me.data, 'workstation.manage') ? (
-              <DevicesPage me={me.data} />
-            ) : (
-              <Navigate to="/" replace />
-            )
-          }
-        />
-        <Route
-          path="/admin/users"
-          element={
-            can(me.data, 'user.account.create') ? (
-              <UsersPage me={me.data} />
-            ) : (
-              <Navigate to="/" replace />
-            )
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <PageBoundary>
+        <Routes>
+          <Route path="/" element={<HomePage me={me.data} />} />
+          <Route path="/apply" element={<ApplyPage me={me.data} />} />
+          <Route path="/requests" element={<QueuePage me={me.data} />} />
+          <Route path="/requests/:id" element={<QueuePage me={me.data} />} />
+          <Route path="/approvals" element={<QueuePage me={me.data} />} />
+          <Route path="/approvals/:id" element={<QueuePage me={me.data} />} />
+          <Route path="/calendar" element={<CalendarPage me={me.data} />} />
+          <Route path="/team" element={<TeamPage weekendDays={me.data.weekendDays} />} />
+          <Route
+            path="/people"
+            element={
+              can(me.data, 'employee.read:company') ||
+              can(me.data, 'employee.read:reports_recursive') ? (
+                <PeoplePage me={me.data} />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
+          />
+          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/audit" element={<AuditPage />} />
+          <Route path="/settings" element={<SettingsPage me={me.data} />} />
+          <Route path="/attendance" element={<AttendancePage me={me.data} />} />
+          <Route
+            path="/admin/routing"
+            element={
+              can(me.data, 'approval.routing.manage') || can(me.data, 'employee.update:company') ? (
+                <ApprovalRoutingPage me={me.data} />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
+          />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/password" element={<PasswordPage me={me.data} voluntary />} />
+          <Route path="/transactions" element={<TransactionsPage me={me.data} />} />
+          <Route path="/allowances" element={<AllowancesPage />} />
+          <Route
+            path="/admin/devices"
+            element={
+              can(me.data, 'workstation.manage') ? (
+                <DevicesPage me={me.data} />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
+          />
+          <Route
+            path="/admin/users"
+            element={
+              can(me.data, 'user.account.create') ? (
+                <UsersPage me={me.data} />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
+          />
+          <Route
+            path="/admin/logins"
+            element={
+              can(me.data, 'user.account.create') ? (
+                <LoginsPage me={me.data} />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </PageBoundary>
     </Shell>
+  );
+}
+
+/** A crash on one page leaves the sidebar usable; moving to another page clears it. */
+function PageBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary key={pathname} scope="page">
+      <Suspense fallback={<Skeleton />}>{children}</Suspense>
+    </ErrorBoundary>
   );
 }

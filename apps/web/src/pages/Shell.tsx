@@ -25,6 +25,7 @@ import {
   Monitor,
   History,
   UserRound,
+  UserPlus,
 } from 'lucide-react';
 import { Button } from '@sns/ui';
 import { api, can, type Me } from '../api.js';
@@ -134,8 +135,21 @@ function navFor(me: Me): NavItem[] {
         : { section: 'Administration' }),
     });
   }
+  if (can(me, 'user.account.create')) {
+    items.push({ to: '/admin/logins', label: 'Logins', icon: UserPlus });
+  }
   return items;
 }
+
+const ROLE_LABELS: Record<string, string> = {
+  employee: 'Employee',
+  manager: 'Manager',
+  hr_officer: 'HR',
+  payroll_officer: 'Payroll',
+  admin: 'Administrator',
+  director: 'Managing Director',
+  auditor: 'Auditor',
+};
 
 function getNotificationIcon(n: NotificationItem) {
   const kind = n.kind ?? '';
@@ -144,30 +158,32 @@ function getNotificationIcon(n: NotificationItem) {
   if (kind === 'leave.approved' || title.includes('approved')) {
     return {
       icon: CheckCircle2,
-      bg: '#ecfdf5',
-      color: '#059669',
-      borderColor: '#a7f3d0',
+      bg: 'var(--status-approved-bg)',
+      color: 'var(--status-approved-fg)',
+      borderColor: 'var(--status-approved-border)',
     };
   }
   if (kind === 'leave.rejected' || title.includes('rejected')) {
     return {
       icon: XCircle,
-      bg: '#fff1f2',
-      color: '#e11d48',
-      borderColor: '#fecdd3',
+      bg: 'var(--status-rejected-bg)',
+      color: 'var(--status-rejected-fg)',
+      borderColor: 'var(--status-rejected-border)',
     };
   }
   if (
     kind === 'leave.submitted' ||
+    kind === 'leave.reassigned' ||
+    kind === 'leave.cancellation_requested' ||
     title.includes('decision') ||
     title.includes('awaiting') ||
     title.includes('leave')
   ) {
     return {
       icon: CalendarDays,
-      bg: '#eff6ff',
-      color: '#2563eb',
-      borderColor: '#bfdbfe',
+      bg: 'var(--accent-subtle-bg)',
+      color: 'var(--accent-default)',
+      borderColor: 'var(--accent-subtle-border)',
     };
   }
   if (
@@ -178,36 +194,44 @@ function getNotificationIcon(n: NotificationItem) {
   ) {
     return {
       icon: Timer,
-      bg: '#eef2ff',
-      color: '#4f46e5',
-      borderColor: '#c7d2fe',
+      bg: 'var(--accent-subtle-bg)',
+      color: 'var(--accent-default)',
+      borderColor: 'var(--accent-subtle-border)',
     };
   }
   if (kind.startsWith('calendar') || title.includes('holiday')) {
     return {
       icon: CalendarDays,
-      bg: '#faf5ff',
-      color: '#9333ea',
-      borderColor: '#e9d5ff',
+      bg: 'var(--status-pending-bg)',
+      color: 'var(--status-pending-fg)',
+      borderColor: 'var(--status-pending-border)',
     };
   }
   if (kind.startsWith('employee') || title.includes('employee') || title.includes('staff')) {
     return {
       icon: Users,
-      bg: '#f0fdf4',
-      color: '#16a34a',
-      borderColor: '#bbf7d0',
+      bg: 'var(--status-approved-bg)',
+      color: 'var(--status-approved-fg)',
+      borderColor: 'var(--status-approved-border)',
     };
   }
   return {
     icon: Bell,
-    bg: '#f1f5f9',
-    color: '#475569',
-    borderColor: '#cbd5e1',
+    bg: 'var(--status-neutral-bg)',
+    color: 'var(--status-neutral-fg)',
+    borderColor: 'var(--status-neutral-border)',
   };
 }
 
 function getNotificationDestination(n: NotificationItem): string {
+  // Requests waiting for this person's decision open directly in their approvals inbox.
+  if (
+    n.kind === 'leave.submitted' ||
+    n.kind === 'leave.reassigned' ||
+    n.kind === 'leave.cancellation_requested'
+  ) {
+    return n.entity_id ? `/approvals/${n.entity_id}` : '/approvals';
+  }
   if (n.entity_type === 'leave_request') {
     return n.entity_id ? `/requests/${n.entity_id}` : '/requests';
   }
@@ -219,10 +243,6 @@ function getNotificationDestination(n: NotificationItem): string {
   }
   if (n.entity_type === 'employee') {
     return '/people';
-  }
-  // A request waiting for this person's decision opens in their approvals inbox.
-  if (n.kind === 'leave.submitted' || n.kind === 'leave.reassigned') {
-    return n.entity_id ? `/approvals/${n.entity_id}` : '/approvals';
   }
   if (n.kind?.startsWith('leave.')) {
     return n.entity_id ? `/requests/${n.entity_id}` : '/requests';
@@ -309,7 +329,9 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     '/settings': ['Leave configuration', 'Rules for each leave type, working week and leave year'],
     '/attendance': ['Attendance', 'Signals, not verdicts. A missing login is not an absence.'],
     '/admin/routing': ['Reporting managers', 'Who approves whose leave'],
+    '/admin/devices': ['Browsers', 'Approve, revoke, and bind staff browsers'],
     '/admin/users': ['Users & access', 'Sign-ins, roles and access'],
+    '/admin/logins': ['Logins', 'Create sign-ins for many people and export them to Excel'],
     '/profile': ['My profile', 'Your employee record'],
     '/password': ['Change password', 'Choose a new password'],
   };
@@ -386,6 +408,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     });
   }
 
+  const roleSummary = me.roles.map((r) => ROLE_LABELS[r] ?? r).join(' · ');
+
   return (
     <div className="app-shell">
       <a href="#main" className="skip">
@@ -393,39 +417,25 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
       </a>
       <button
         type="button"
-        className="menu-btn"
-        aria-label={open ? 'Close menu' : 'Open menu'}
-        aria-expanded={open}
-        aria-controls="primary-nav"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <Menu size={18} strokeWidth={1.75} aria-hidden />
-      </button>
-      <button
-        type="button"
         className={open ? 'scrim open' : 'scrim'}
         aria-label="Close menu"
         onClick={() => setOpen(false)}
       />
       <nav id="primary-nav" aria-label="Primary" className={open ? 'nav open' : 'nav'}>
-        <div className="brand" style={{ padding: '0 6px 8px' }}>
+        <div className="brand" style={{ padding: '2px 8px 6px' }}>
           <div className="mark">S</div>
           <span className="brand-name" style={{ fontSize: 14.5 }}>
             {me.companyName}
           </span>
         </div>
         <p
-          className="mono"
+          className="kicker"
           style={{
-            margin: '4px 0 8px',
+            margin: '2px 0 10px',
             padding: '0 8px',
-            fontSize: 10.5,
-            letterSpacing: '0.08em',
-            textTransform: 'uppercase',
-            color: 'var(--text-tertiary)',
           }}
         >
-          {me.roles.join(' · ')}
+          {roleSummary}
         </p>
         {nav.map((item) => {
           const Icon = item.icon;
@@ -454,13 +464,18 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
             title="Your profile"
             onClick={() => setOpen(false)}
           >
-            <UserRound size={16} strokeWidth={1.75} aria-hidden />
+            <UserRound size={16} strokeWidth={1.75} aria-hidden style={{ marginTop: 2 }} />
             <span>
               <span className="nav-profile-name">{me.displayName}</span>
               <span className="note">{me.email}</span>
             </span>
           </NavLink>
-          <NavLink to="/password" className="nav-link" onClick={() => setOpen(false)}>
+          <NavLink
+            to="/password"
+            className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`}
+            onClick={() => setOpen(false)}
+          >
+            <KeyRound size={15} strokeWidth={1.75} aria-hidden />
             Change password
           </NavLink>
           <Button size="sm" onClick={signOut} disabled={signingOut} style={{ width: '100%' }}>
@@ -470,14 +485,29 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
       </nav>
       <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <header className="topbar">
+          <button
+            type="button"
+            className="menu-btn"
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            aria-expanded={open}
+            aria-controls="primary-nav"
+            onClick={() => setOpen((v) => !v)}
+          >
+            <Menu size={18} strokeWidth={1.75} aria-hidden />
+          </button>
           <div style={{ minWidth: 0, flex: 1 }}>
             <h1>{title}</h1>
             <p className="note" style={{ margin: '2px 0 0' }}>
               {sub}
             </p>
           </div>
-          {can(me, 'leave.request.create') ? (
-            <Button variant="primary" onClick={() => void navigate('/apply')}>
+          {can(me, 'leave.request.create') && loc.pathname !== '/apply' ? (
+            <Button
+              variant="primary"
+              className="topbar-apply-btn"
+              onClick={() => void navigate('/apply')}
+            >
+              <PlaneTakeoff size={15} strokeWidth={1.85} aria-hidden />
               Apply for leave
             </Button>
           ) : null}
@@ -509,8 +539,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                   className="card-head"
                   style={{
                     padding: '12px 14px',
-                    borderBottom: '1px solid #e2e8f0',
-                    background: '#f8fafc',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    background: 'var(--surface-raised)',
                     margin: 0,
                   }}
                 >
@@ -522,9 +552,9 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                           fontSize: 11,
                           fontWeight: 700,
                           padding: '1px 7px',
-                          borderRadius: 999,
-                          background: '#e0e7ff',
-                          color: '#4338ca',
+                          borderRadius: 'var(--radius-full)',
+                          background: 'var(--accent-subtle-bg)',
+                          color: 'var(--accent-subtle-fg)',
                         }}
                       >
                         {unread} new
@@ -537,7 +567,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                       style={{ fontSize: 12, padding: '4px 8px', height: 'auto' }}
                       onClick={handleMarkAllRead}
                     >
-                      <CheckCheck size={14} style={{ marginRight: 4 }} />
+                      <CheckCheck size={14} style={{ marginRight: 4 }} aria-hidden />
                       Mark all read
                     </Button>
                   ) : null}
@@ -545,7 +575,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                 <div
                   style={{
                     margin: 0,
-                    padding: '6px',
+                    padding: 6,
                     overflowY: 'auto',
                     flex: 1,
                   }}
@@ -553,13 +583,14 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                   {(notifs.data ?? []).length === 0 ? (
                     <div style={{ padding: '24px 16px', textAlign: 'center' }}>
                       <Bell
-                        size={28}
+                        size={26}
                         strokeWidth={1.5}
                         style={{ color: 'var(--text-tertiary)', margin: '0 auto 8px' }}
+                        aria-hidden
                       />
                       <p style={{ margin: 0, fontWeight: 600, fontSize: 13.5 }}>Nothing waiting</p>
                       <p className="note" style={{ margin: '4px 0 0', fontSize: 12 }}>
-                        New requests, approvals, and decisions appear here in real time.
+                        New requests and decisions appear here.
                       </p>
                     </div>
                   ) : (
@@ -584,7 +615,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                                 border: `1px solid ${styleInfo.borderColor}`,
                               }}
                             >
-                              <Icon size={15} strokeWidth={2} />
+                              <Icon size={15} strokeWidth={2} aria-hidden />
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div
@@ -600,17 +631,25 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                                   style={{
                                     fontSize: 13,
                                     fontWeight: isUnread ? 700 : 600,
-                                    color: isUnread ? '#0f172a' : 'var(--text-primary)',
+                                    color: 'var(--text-primary)',
                                     lineHeight: 1.3,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
                                   }}
                                 >
+                                  {isUnread ? (
+                                    <span className="notif-unread-dot" aria-hidden />
+                                  ) : null}
                                   {n.title}
                                 </strong>
                                 {n.created_at ? (
                                   <span
                                     style={{
                                       fontSize: 11,
-                                      color: isUnread ? '#4338ca' : 'var(--text-tertiary)',
+                                      color: isUnread
+                                        ? 'var(--accent-default)'
+                                        : 'var(--text-tertiary)',
                                       fontWeight: isUnread ? 600 : 400,
                                       whiteSpace: 'nowrap',
                                     }}
@@ -625,7 +664,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                                   margin: 0,
                                   fontSize: 12.5,
                                   lineHeight: 1.4,
-                                  color: isUnread ? '#334155' : 'var(--text-secondary)',
+                                  color: isUnread ? 'var(--text-primary)' : 'var(--text-secondary)',
                                   display: '-webkit-box',
                                   WebkitLineClamp: 2,
                                   WebkitBoxOrient: 'vertical',
@@ -644,7 +683,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
                                 paddingLeft: 2,
                               }}
                             >
-                              <ChevronRight size={15} />
+                              <ChevronRight size={15} aria-hidden />
                             </div>
                           </button>
                         );

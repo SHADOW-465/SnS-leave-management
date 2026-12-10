@@ -3,12 +3,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, ErrorState, Select, Skeleton } from '@sns/ui';
 import { api, type Me } from '../api.js';
 import { canEditRoleSet, roleChoiceLocked } from '../role-choices.js';
-import { formatRelativeTime } from '../format.js';
+import { departmentLabel, formatRelativeTime } from '../format.js';
+import { Dialog } from '../Dialog.js';
+import { useToast } from '../toast.js';
 import { TempPasswordDialog } from './TempPasswordDialog.js';
 
 type User = {
   id: string;
-  email: string;
+  /** Null when the person has no real email (an internal stand-in is never shown). */
+  email: string | null;
   username: string | null;
   employeeId: string | null;
   employeeCode: string | null;
@@ -38,9 +41,9 @@ type Data = {
   roles: { code: string; name: string; description: string }[];
   withoutAccount: {
     employeeId: string;
-    code: string;
+    code: string | null;
     name: string;
-    email: string;
+    email: string | null;
     departmentName: string;
   }[];
 };
@@ -67,6 +70,7 @@ type EditDraft = {
   firstName: string;
   lastName: string;
   email: string;
+  originalEmail: string;
   username: string;
   employeeCode: string;
   employeeVersion: number | null;
@@ -92,11 +96,18 @@ export function UsersPage({ me }: { me: Me }) {
     queryKey: ['org'],
     queryFn: () => api<Org>('/api/v1/org'),
   });
-  const [flash, setFlash] = useState<{ ok: boolean; text: string } | null>(null);
+  const toast = useToast();
+  const setFlash = (f: { ok: boolean; text: string } | null) => {
+    if (f) toast(f.text, f.ok);
+  };
   const [filter, setFilter] = useState('');
   const [editing, setEditing] = useState<EditDraft | null>(null);
   const [adding, setAdding] = useState<NewAccount | null>(null);
-  const [removing, setRemoving] = useState<{ user: User; reason: string } | null>(null);
+  const [removing, setRemoving] = useState<{
+    user: User;
+    reason: string;
+    error?: string | null;
+  } | null>(null);
   const [creating, setCreating] = useState<{
     employeeId: string;
     email: string;
@@ -139,7 +150,7 @@ export function UsersPage({ me }: { me: Me }) {
           employeeCode: adding.employeeCode.trim(),
           firstName: adding.firstName.trim(),
           lastName: adding.lastName.trim(),
-          workEmail: adding.workEmail.trim(),
+          workEmail: adding.workEmail.trim() || undefined,
           username: adding.username.trim() || undefined,
           joinedOn: adding.joinedOn,
           locationId: adding.locationId,
@@ -154,7 +165,7 @@ export function UsersPage({ me }: { me: Me }) {
       if (r.temporaryPassword) {
         setIssued({
           name: `${adding.firstName.trim()} ${adding.lastName.trim()}`,
-          login: adding.workEmail.trim(),
+          login: adding.username.trim() || adding.employeeCode.trim(),
           employeeCode: adding.employeeCode.trim(),
           password: r.temporaryPassword,
         });
@@ -164,26 +175,50 @@ export function UsersPage({ me }: { me: Me }) {
         text: `${adding.firstName.trim()} ${adding.lastName.trim()} can sign in. Give them the temporary password.`,
       });
       setAdding(null);
-      await qc.invalidateQueries();
+      await qc.invalidateQueries({ queryKey: ['admin-users'] });
     } catch (e) {
       setFlash({ ok: false, text: e instanceof Error ? e.message : 'Could not add the account.' });
     }
   }
 
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
   async function saveEdit() {
     if (!editing) return;
+    const emailChanged = editing.email.trim() !== editing.originalEmail;
+    if (!editing.roles.length) {
+      setEditError('Choose at least one role for this person.');
+      return;
+    }
+    if (editing.employeeId && (!editing.firstName.trim() || !editing.lastName.trim())) {
+      setEditError('First and last name cannot be empty.');
+      return;
+    }
+    if (emailChanged && editing.email.trim() && !editing.email.includes('@')) {
+      setEditError('That does not look like an email address. Leave it empty if they have none.');
+      return;
+    }
+    setSaving(true);
+    setEditError(null);
     try {
-      await api(`/api/v1/admin/users/${editing.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          firstName: editing.firstName.trim() || undefined,
-          lastName: editing.lastName.trim() || undefined,
-          email: editing.email.trim(),
-          username: editing.username.trim() || undefined,
-          employeeCode: editing.employeeCode.trim() || undefined,
-          ...(editing.employeeVersion != null ? { expectedVersion: editing.employeeVersion } : {}),
-        }),
-      });
+      const patch = await api<{ version?: number; message?: string }>(
+        `/api/v1/admin/users/${editing.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            firstName: editing.firstName.trim() || undefined,
+            lastName: editing.lastName.trim() || undefined,
+            // Left out when unchanged or blank, so a stand-in email is never overwritten.
+            email: emailChanged && editing.email.trim() ? editing.email.trim() : undefined,
+            username: editing.username.trim() || undefined,
+            employeeCode: editing.employeeCode.trim() || undefined,
+            ...(editing.employeeVersion != null
+              ? { expectedVersion: editing.employeeVersion }
+              : {}),
+          }),
+        },
+      );
       const rolesChanged =
         editing.roles.length !== editing.originalRoles.length ||
         editing.roles.some((r) => !editing.originalRoles.includes(r));
@@ -194,17 +229,51 @@ export function UsersPage({ me }: { me: Me }) {
           body: JSON.stringify({ roles: editing.roles }),
         });
       }
-      setFlash({ ok: true, text: 'Account updated.' });
+      const e = editing;
+      // Update the row where it stands, so the list does not jump; refresh quietly after.
+      qc.setQueryData<Data>(['admin-users'], (d) =>
+        d
+          ? {
+              ...d,
+              users: d.users.map((u) =>
+                u.id === e.id
+                  ? {
+                      ...u,
+                      firstName: e.firstName.trim() || u.firstName,
+                      lastName: e.lastName.trim() || u.lastName,
+                      name: u.employeeId
+                        ? `${e.firstName.trim() || u.firstName} ${e.lastName.trim() || u.lastName}`
+                        : u.name,
+                      email: emailChanged && e.email.trim() ? e.email.trim() : u.email,
+                      username: e.username.trim() || u.username,
+                      employeeCode: e.employeeCode.trim() || u.employeeCode,
+                      employeeVersion: patch.version ?? u.employeeVersion,
+                      roles: rolesChanged && mayEditRoles ? e.roles : u.roles,
+                    }
+                  : u,
+              ),
+            }
+          : d,
+      );
+      toast(patch.message ?? 'Account updated.');
       setEditing(null);
-      await qc.invalidateQueries();
-    } catch (e) {
-      setFlash({ ok: false, text: e instanceof Error ? e.message : 'Could not save.' });
+      void qc.invalidateQueries({ queryKey: ['admin-users'] });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save.';
+      setEditError(msg);
+      toast(msg, false);
+    } finally {
+      setSaving(false);
     }
   }
 
   async function removeAccount() {
     if (!removing) return;
     const u = removing.user;
+    if (u.status !== 'exited' && removing.reason.trim().length < 3) {
+      setRemoving({ ...removing, error: 'Type a short reason, for example "Resigned".' });
+      return;
+    }
     try {
       if (u.employeeId && u.employeeVersion != null && u.status !== 'exited') {
         await api(`/api/v1/employees/${u.employeeId}/deactivate`, {
@@ -217,14 +286,14 @@ export function UsersPage({ me }: { me: Me }) {
         });
         setFlash({
           ok: true,
-          text: `${u.name ?? u.email} is marked as left and cannot sign in. Their leave history is kept.`,
+          text: `${u.name ?? u.email ?? 'this person'} is marked as left and cannot sign in. Their leave history is kept.`,
         });
       } else if (u.status === 'exited' && u.employeeId && u.employeeVersion != null) {
         await api(`/api/v1/employees/${u.employeeId}/reactivate`, {
           method: 'POST',
           body: JSON.stringify({ expectedVersion: u.employeeVersion }),
         });
-        setFlash({ ok: true, text: `${u.name ?? u.email} can sign in again.` });
+        setFlash({ ok: true, text: `${u.name ?? u.email ?? 'this person'} can sign in again.` });
       } else {
         await api(`/api/v1/admin/users/${u.id}/disabled`, {
           method: 'PUT',
@@ -236,7 +305,7 @@ export function UsersPage({ me }: { me: Me }) {
         });
       }
       setRemoving(null);
-      await qc.invalidateQueries();
+      await qc.invalidateQueries({ queryKey: ['admin-users'] });
     } catch (e) {
       setFlash({
         ok: false,
@@ -253,7 +322,10 @@ export function UsersPage({ me }: { me: Me }) {
         employeeCode: string;
         temporaryPassword: string;
         message: string;
-      }>('/api/v1/admin/users', { method: 'POST', body: JSON.stringify(creating) });
+      }>('/api/v1/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({ ...creating, email: creating.email.trim() || undefined }),
+      });
       const person = q.data?.withoutAccount.find((w) => w.employeeId === creating.employeeId);
       setIssued({
         name: person?.name ?? r.email,
@@ -263,7 +335,7 @@ export function UsersPage({ me }: { me: Me }) {
       });
       setFlash({ ok: true, text: r.message });
       setCreating(null);
-      await qc.invalidateQueries();
+      await qc.invalidateQueries({ queryKey: ['admin-users'] });
     } catch (e) {
       setFlash({ ok: false, text: e instanceof Error ? e.message : 'Could not create the login.' });
     }
@@ -271,9 +343,9 @@ export function UsersPage({ me }: { me: Me }) {
 
   function resetPassword(u: User) {
     setPwFor({
-      name: u.name ?? u.email,
+      name: u.name ?? u.email ?? 'this person',
       accountId: u.id,
-      login: u.username ?? u.email,
+      login: u.username ?? u.email ?? '',
       employeeCode: u.employeeCode,
     });
   }
@@ -290,7 +362,7 @@ export function UsersPage({ me }: { me: Me }) {
       await api(path, { method, body: JSON.stringify(body) });
       setFlash({ ok: true, text: ok });
       setEditing(null);
-      await qc.invalidateQueries();
+      await qc.invalidateQueries({ queryKey: ['admin-users'] });
     } catch (e) {
       setFlash({ ok: false, text: e instanceof Error ? e.message : 'Could not save.' });
     }
@@ -308,40 +380,27 @@ export function UsersPage({ me }: { me: Me }) {
   const { users, roles, withoutAccount } = q.data;
   const needle = filter.toLowerCase();
   const shown = users.filter((u) =>
-    `${u.name ?? ''} ${u.email} ${u.username ?? ''} ${u.employeeCode ?? ''} ${u.roles.join(' ')} ${u.departmentName ?? ''}`
+    `${u.name ?? ''} ${u.email ?? ''} ${u.username ?? ''} ${u.employeeCode ?? ''} ${u.roles.join(' ')} ${u.departmentName ?? ''}`
       .toLowerCase()
       .includes(needle),
   );
 
   return (
     <div className="users">
-      <header>
-        <div className="title-row">
-          <div>
-            <h1>Users &amp; access</h1>
-            <p className="muted">
-              Add an employee and their sign-in, edit the account, or remove it. Removing marks them
-              as left and turns the sign-in off. Leave history is kept. Only HR and administrators
-              can do this. People sign in with username, work email, or employee ID. New accounts
-              get their own random temporary password, shown once, and the person must change it at
-              first sign-in. Passwords are never shown on this list.
-            </p>
-          </div>
-          {adding ? null : (
-            <Button variant="primary" onClick={startAdd}>
-              Add account
-            </Button>
-          )}
-        </div>
-      </header>
-      {flash ? (
-        <div className={`flash ${flash.ok ? 'ok' : 'bad'}`} role="status">
-          {flash.text}
-          <button type="button" aria-label="Dismiss" onClick={() => setFlash(null)}>
-            ×
-          </button>
-        </div>
-      ) : null}
+      <div className="title-row">
+        <p className="page-bar-desc">
+          Add an employee and their sign-in, edit the account, or remove it. Removing marks them as
+          left and turns the sign-in off. Leave history is kept. Only HR and administrators can do
+          this. People sign in with username, work email, or employee ID. New accounts get their own
+          random temporary password, shown once, and the person must change it at first sign-in.
+          Passwords are never shown on this list.
+        </p>
+        {adding ? null : (
+          <Button variant="primary" onClick={startAdd}>
+            Add account
+          </Button>
+        )}
+      </div>
       {pwFor ? (
         <TempPasswordDialog
           name={pwFor.name}
@@ -356,7 +415,7 @@ export function UsersPage({ me }: { me: Me }) {
               password: r.password,
             });
             setPwFor(null);
-            void qc.invalidateQueries();
+            void qc.invalidateQueries({ queryKey: ['admin-users'] });
           }}
         />
       ) : null}
@@ -422,10 +481,11 @@ export function UsersPage({ me }: { me: Me }) {
                   />
                 </label>
                 <label className="small">
-                  Work email
+                  Work email (optional)
                   <input
                     className="input"
                     type="email"
+                    placeholder="Leave empty if they have none"
                     value={adding.workEmail}
                     onChange={(e) => setAdding({ ...adding, workEmail: e.target.value })}
                   />
@@ -441,7 +501,7 @@ export function UsersPage({ me }: { me: Me }) {
                   />
                 </label>
                 <label className="small">
-                  Employee ID
+                  Employee ID (next one is filled in)
                   <input
                     className="input"
                     value={adding.employeeCode}
@@ -555,18 +615,30 @@ export function UsersPage({ me }: { me: Me }) {
                 <Button
                   size="sm"
                   variant="primary"
-                  disabled={
-                    !adding.firstName.trim() ||
-                    !adding.lastName.trim() ||
-                    !adding.workEmail.includes('@') ||
-                    adding.employeeCode.trim().length < 2 ||
-                    !adding.departmentId ||
-                    !adding.jobTitleId ||
-                    !adding.employmentTypeId ||
-                    !adding.locationId ||
-                    !adding.roles.length
-                  }
-                  onClick={() => void addAccount()}
+                  onClick={() => {
+                    const missing = [
+                      !adding.firstName.trim() && 'first name',
+                      !adding.lastName.trim() && 'last name',
+                      adding.employeeCode.trim().length < 2 && 'employee ID',
+                      !adding.departmentId && 'department',
+                      !adding.jobTitleId && 'job title',
+                      !adding.employmentTypeId && 'employment type',
+                      !adding.locationId && 'location',
+                      !adding.roles.length && 'at least one role',
+                    ].filter(Boolean);
+                    if (missing.length) {
+                      toast(`Please fill in: ${missing.join(', ')}.`, false);
+                      return;
+                    }
+                    if (adding.workEmail.trim() && !adding.workEmail.includes('@')) {
+                      toast(
+                        'That does not look like an email address. Leave it empty if they have none.',
+                        false,
+                      );
+                      return;
+                    }
+                    void addAccount();
+                  }}
                 >
                   Create account
                 </Button>
@@ -580,9 +652,30 @@ export function UsersPage({ me }: { me: Me }) {
       ) : null}
 
       {editing ? (
-        <section className="card">
-          <h2>Edit {editing.firstName || editing.email}</h2>
-          <div className="create">
+        <Dialog
+          title={`Edit ${editing.firstName || editing.originalEmail || 'account'}`}
+          onClose={() => {
+            setEditing(null);
+            setEditError(null);
+          }}
+          width={560}
+          footer={
+            <>
+              <Button
+                onClick={() => {
+                  setEditing(null);
+                  setEditError(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button variant="primary" aria-busy={saving} onClick={() => void saveEdit()}>
+                {saving ? 'Saving…' : 'Save'}
+              </Button>
+            </>
+          }
+        >
+          <div className="create editform">
             {editing.employeeId ? (
               <div className="grid">
                 <label className="small">
@@ -606,6 +699,7 @@ export function UsersPage({ me }: { me: Me }) {
                   <input
                     className="input"
                     type="email"
+                    placeholder="Email not set"
                     value={editing.email}
                     onChange={(e) => setEditing({ ...editing, email: e.target.value })}
                   />
@@ -623,6 +717,7 @@ export function UsersPage({ me }: { me: Me }) {
                   Employee ID
                   <input
                     className="input"
+                    placeholder="Not assigned yet"
                     value={editing.employeeCode}
                     onChange={(e) => setEditing({ ...editing, employeeCode: e.target.value })}
                   />
@@ -668,60 +763,56 @@ export function UsersPage({ me }: { me: Me }) {
                 Only an administrator can change an administrator’s roles.
               </p>
             )}
-            <div className="actions">
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={!editing.roles.length || !editing.email.includes('@')}
-                onClick={() => void saveEdit()}
-              >
-                Save
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-                Cancel
-              </Button>
-            </div>
+            {editError ? (
+              <div className="form-error" role="alert">
+                {editError}
+              </div>
+            ) : null}
           </div>
-        </section>
+        </Dialog>
       ) : null}
 
       {removing ? (
-        <section className="card">
-          <h2>
-            {removing.user.status === 'exited' ? 'Restore' : 'Remove'}{' '}
-            {removing.user.name ?? removing.user.email}
-          </h2>
+        <Dialog
+          title={`${removing.user.status === 'exited' ? 'Restore' : 'Remove'} ${removing.user.name ?? removing.user.email ?? 'account'}`}
+          onClose={() => setRemoving(null)}
+          footer={
+            <>
+              <Button onClick={() => setRemoving(null)}>Cancel</Button>
+              <Button variant="primary" onClick={() => void removeAccount()}>
+                {removing.user.status === 'exited' ? 'Restore access' : 'Mark as left'}
+              </Button>
+            </>
+          }
+        >
           {removing.user.status === 'exited' ? (
-            <p className="muted small">They can sign in again. Their old leave history stays.</p>
+            <p style={{ margin: 0 }}>They can sign in again. Their old leave history stays.</p>
           ) : (
             <>
-              <p className="muted small">
-                They are marked as left and cannot sign in. The account and leave history are kept.
+              <p style={{ margin: '0 0 10px' }}>
+                They will be marked as left, signed out everywhere, and cannot sign in. Nothing is
+                deleted: their record and leave history stay, and you can <strong>Restore</strong>{' '}
+                them later from this list.
               </p>
-              <label className="small">
+              <label className="small" style={{ display: 'block' }}>
                 Reason
                 <input
                   className="input"
+                  data-autofocus
                   value={removing.reason}
-                  onChange={(e) => setRemoving({ ...removing, reason: e.target.value })}
+                  onChange={(e) =>
+                    setRemoving({ ...removing, reason: e.target.value, error: null })
+                  }
                 />
               </label>
+              {removing.error ? (
+                <div className="form-error" role="alert" style={{ marginTop: 8 }}>
+                  {removing.error}
+                </div>
+              ) : null}
             </>
           )}
-          <div className="actions">
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={removing.user.status !== 'exited' && removing.reason.trim().length < 3}
-              onClick={() => void removeAccount()}
-            >
-              {removing.user.status === 'exited' ? 'Restore access' : 'Remove account'}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setRemoving(null)}>
-              Cancel
-            </Button>
-          </div>
-        </section>
+        </Dialog>
       ) : null}
 
       {withoutAccount.length ? (
@@ -737,17 +828,18 @@ export function UsersPage({ me }: { me: Me }) {
                   <td>
                     <strong>{w.name}</strong>
                     <div className="muted small">
-                      {w.code} · {w.departmentName}
+                      {w.code ?? 'ID not assigned'} · {departmentLabel(w.departmentName)}
                     </div>
                   </td>
                   <td>
                     {creating?.employeeId === w.employeeId ? (
                       <div className="create">
                         <label className="small">
-                          Sign-in email
+                          Sign-in email (optional)
                           <input
                             className="input"
                             type="email"
+                            placeholder="Email not set"
                             value={creating.email}
                             onChange={(e) => setCreating({ ...creating, email: e.target.value })}
                           />
@@ -779,8 +871,17 @@ export function UsersPage({ me }: { me: Me }) {
                           <Button
                             size="sm"
                             variant="primary"
-                            disabled={!creating.roles.length || !creating.email.includes('@')}
-                            onClick={() => void createLogin()}
+                            onClick={() => {
+                              if (!creating.roles.length) {
+                                toast('Choose at least one role first.', false);
+                                return;
+                              }
+                              if (creating.email.trim() && !creating.email.includes('@')) {
+                                toast('That does not look like an email address.', false);
+                                return;
+                              }
+                              void createLogin();
+                            }}
                           >
                             Create sign-in
                           </Button>
@@ -795,7 +896,7 @@ export function UsersPage({ me }: { me: Me }) {
                         onClick={() =>
                           setCreating({
                             employeeId: w.employeeId,
-                            email: w.email,
+                            email: w.email ?? '',
                             roles: ['employee'],
                           })
                         }
@@ -810,7 +911,7 @@ export function UsersPage({ me }: { me: Me }) {
                           setPwFor({
                             name: w.name,
                             employeeId: w.employeeId,
-                            login: w.code.toLowerCase(),
+                            login: (w.code ?? '').toLowerCase(),
                             employeeCode: w.code,
                           })
                         }
@@ -856,16 +957,23 @@ export function UsersPage({ me }: { me: Me }) {
               return (
                 <tr key={u.id} className={u.isDisabled ? 'off' : ''}>
                   <td>
-                    <strong>{u.name ?? u.email}</strong>
+                    <strong>{u.name ?? u.email ?? 'Account'}</strong>
                     {self ? <span className="muted small"> (you)</span> : null}
                     <div className="muted small">
-                      {u.username ? `${u.username} · ` : ''}
-                      {u.email}
-                      {u.employeeCode ? ` · ${u.employeeCode}` : ''}
+                      {[u.username, u.email ?? 'Email not set', u.employeeCode ?? 'ID not assigned']
+                        .filter(Boolean)
+                        .join(' · ')}
                     </div>
-                    <div className="muted small">
-                      {[u.departmentName, u.teamName].filter(Boolean).join(' · ')}
-                    </div>
+                    {u.employeeId ? (
+                      <div className="muted small">
+                        {[
+                          departmentLabel(u.departmentName),
+                          u.teamName ? `Team: ${u.teamName}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    ) : null}
                   </td>
                   <td>
                     <div className="chips">
@@ -908,7 +1016,8 @@ export function UsersPage({ me }: { me: Me }) {
                             employeeId: u.employeeId,
                             firstName: u.firstName ?? '',
                             lastName: u.lastName ?? '',
-                            email: u.email,
+                            email: u.email ?? '',
+                            originalEmail: u.email ?? '',
                             username: u.username ?? '',
                             employeeCode: u.employeeCode ?? '',
                             employeeVersion: u.employeeVersion,
@@ -944,7 +1053,7 @@ export function UsersPage({ me }: { me: Me }) {
                                 : 'Account disabled and signed out.',
                               u.isDisabled
                                 ? undefined
-                                : `Disable ${u.name ?? u.email}? They will be signed out and cannot sign in until re-enabled. Their record stays.`,
+                                : `Disable ${u.name ?? u.email ?? 'this person'}? They will be signed out and cannot sign in until re-enabled. Their record stays.`,
                             )
                           }
                         >
@@ -1021,6 +1130,12 @@ export function UsersPage({ me }: { me: Me }) {
         .users .roles label { display:flex; gap:8px; align-items:flex-start; font-size:13px; }
         .users .actions { display:flex; flex-wrap:wrap; gap:6px; }
         .users .bad-text { color:#b42318; }
+        .modal-body .editform { display:flex; flex-direction:column; gap:8px; max-width:none; }
+        .modal-body .editform .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px; }
+        .modal-body .editform label.small { display:flex; flex-direction:column; gap:4px; font-size:12.5px; }
+        .modal-body .editform .roles { display:flex; flex-direction:column; gap:6px; }
+        .modal-body .editform .roles label { flex-direction:row; gap:8px; align-items:flex-start; font-size:13px; }
+        .modal-body .form-error { color:#b42318; font-size:13px; }
         .users .flash { display:flex; justify-content:space-between; padding:10px 14px; border-radius:10px; font-size:13.5px; }
         .users .flash.ok { background:#ecfdf3; color:#05603a; }
         .users .flash.bad { background:#fef3f2; color:#b42318; }

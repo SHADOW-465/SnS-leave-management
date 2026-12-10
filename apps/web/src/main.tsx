@@ -10,6 +10,7 @@ import '@sns/ui/product.css';
 import { ApiError } from './api.js';
 import { App } from './App.js';
 import { installNumberInputFix } from './number-input.js';
+import { ToastProvider } from './toast.js';
 
 installNumberInputFix();
 
@@ -32,7 +33,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={client}>
       <BrowserRouter>
-        <App />
+        <ToastProvider>
+          <App />
+        </ToastProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

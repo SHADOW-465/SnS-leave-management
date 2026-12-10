@@ -29,54 +29,46 @@ export function requirePrincipal(ctx: RequestContext): Principal {
   return ctx.principal;
 }
 export async function loadPrincipal(sqlite: Db, userId: string): Promise<Principal | null> {
-  const user = (await sqlite
-    .prepare(
-      `SELECT ua.id, ua.email, ua.employee_id, ua.is_disabled, e.location_id, e.department_id, e.team_id
+  // The three lookups are independent, so they go out together (one round trip on Postgres).
+  const [user, roleRows, isLeadOrHead] = await Promise.all([
+    sqlite
+      .prepare(
+        `SELECT ua.id, ua.email, ua.employee_id, ua.is_disabled, e.location_id, e.department_id, e.team_id
        FROM user_account ua
        LEFT JOIN employee e ON e.id = ua.employee_id
        WHERE ua.id = ?`,
-    )
-    .get(userId)) as
-    | {
-        id: string;
-        email: string;
-        employee_id: string | null;
-        is_disabled: number;
-        location_id: string | null;
-        department_id: string | null;
-        team_id: string | null;
-      }
-    | undefined;
-  if (!user || user.is_disabled) return null;
-  const roles = (
-    await sqlite
+      )
+      .get(userId) as Promise<
+      | {
+          id: string;
+          email: string;
+          employee_id: string | null;
+          is_disabled: number;
+          location_id: string | null;
+          department_id: string | null;
+          team_id: string | null;
+        }
+      | undefined
+    >,
+    sqlite
       .prepare(
         `SELECT r.code FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_account_id = ?`,
       )
-      .all(userId)
-  ).map(
-    (r) =>
-      (
-        r as {
-          code: RoleCode;
-        }
-      ).code,
-  );
-  if (user.employee_id) {
-    const isLeadOrHead = await sqlite
+      .all(userId),
+    sqlite
       .prepare(
-        `SELECT 1 FROM team WHERE lead_employee_id = ? AND archived_at IS NULL
+        `SELECT 1 FROM team WHERE lead_employee_id = (SELECT employee_id FROM user_account WHERE id = ?) AND archived_at IS NULL
          UNION
-         SELECT 1 FROM department WHERE head_employee_id = ? AND archived_at IS NULL
+         SELECT 1 FROM department WHERE head_employee_id = (SELECT employee_id FROM user_account WHERE id = ?) AND archived_at IS NULL
          UNION
-         SELECT 1 FROM employee WHERE manager_employee_id = ?
+         SELECT 1 FROM employee WHERE manager_employee_id = (SELECT employee_id FROM user_account WHERE id = ?)
          LIMIT 1`,
       )
-      .get(user.employee_id, user.employee_id, user.employee_id);
-    if (isLeadOrHead && !roles.includes('manager')) {
-      roles.push('manager');
-    }
-  }
+      .get(userId, userId, userId),
+  ]);
+  if (!user || user.is_disabled) return null;
+  const roles = roleRows.map((r) => (r as { code: RoleCode }).code);
+  if (user.employee_id && isLeadOrHead && !roles.includes('manager')) roles.push('manager');
   return {
     userId: user.id,
     employeeId: user.employee_id,

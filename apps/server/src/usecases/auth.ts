@@ -12,6 +12,7 @@ import { withTx } from '@sns/database';
 import { DomainError, NotAuthenticatedError, newId } from '@sns/domain';
 import { requirePrincipal, type RequestContext } from '../ctx.js';
 import { addHoursIso } from '../time.js';
+import { displayCode } from '../employee-code.js';
 import { uniqueUsername } from '../username.js';
 import { claimDeviceForLogin } from './devices.js';
 import { weekendDaysFor } from './leave.js';
@@ -331,61 +332,57 @@ export async function resolveSession(ctx: RequestContext, token: string) {
     if (emp?.employeeId) await recordLogoutAttendance(ctx, emp.employeeId, row.last_seen_at);
     return null;
   }
-  await ctx.sqlite.prepare(`UPDATE session SET last_seen_at = ? WHERE id = ?`).run(ctx.now, row.id);
+  // The idle limit is measured in hours, so a write on every request is wasted round trips.
+  if (addHoursIso(row.last_seen_at, 1 / 60) < ctx.now) {
+    await ctx.sqlite
+      .prepare(`UPDATE session SET last_seen_at = ? WHERE id = ?`)
+      .run(ctx.now, row.id);
+  }
   return row;
 }
 export async function currentUserView(ctx: RequestContext) {
   const p = ctx.principal;
   if (!p) throw new NotAuthenticatedError();
-  const company = (await ctx.sqlite
-    .prepare(`SELECT name, timezone FROM company WHERE id = 'company'`)
-    .get()) as
-    | {
-        name: string;
-        timezone: string;
-      }
-    | undefined;
-  const account = (await ctx.sqlite
-    .prepare(`SELECT must_change_password FROM user_account WHERE id = ?`)
-    .get(p.userId)) as {
-    must_change_password: number;
-  };
-  const emp = p.employeeId
-    ? ((await ctx.sqlite
-        .prepare(`SELECT first_name, last_name FROM employee WHERE id = ?`)
-        .get(p.employeeId)) as
-        | {
-            first_name: string;
-            last_name: string;
-          }
-        | undefined)
-    : undefined;
-  // Whether this person decides anyone's leave. A team lead is an ordinary employee
-  // account, so the navigation cannot infer this from permissions alone.
-  const pending = (await ctx.sqlite
-    .prepare(
-      `SELECT COUNT(*) AS n FROM approval_step_instance s
+  // Independent lookups go out together: on a remote Postgres this is one round trip, not six.
+  const [company, account, emp, pending, leads, weekendDays] = await Promise.all([
+    ctx.sqlite.prepare(`SELECT name, timezone FROM company WHERE id = 'company'`).get() as Promise<
+      { name: string; timezone: string } | undefined
+    >,
+    ctx.sqlite
+      .prepare(`SELECT must_change_password FROM user_account WHERE id = ?`)
+      .get(p.userId) as Promise<{ must_change_password: number }>,
+    p.employeeId
+      ? (ctx.sqlite
+          .prepare(`SELECT first_name, last_name FROM employee WHERE id = ?`)
+          .get(p.employeeId) as Promise<{ first_name: string; last_name: string } | undefined>)
+      : undefined,
+    // Whether this person decides anyone's leave. A team lead is an ordinary employee
+    // account, so the navigation cannot infer this from permissions alone.
+    ctx.sqlite
+      .prepare(
+        `SELECT COUNT(*) AS n FROM approval_step_instance s
          JOIN leave_request r ON r.id = s.leave_request_id
         WHERE s.approver_user_id = ? AND s.status = 'pending' AND r.status = 'pending_approval'`,
-    )
-    .get(p.userId)) as { n: number };
-  const approvesLeave =
-    p.permissions.includes('leave.request.approve:company') ||
-    Number(pending.n) > 0 ||
-    (p.employeeId
-      ? Boolean(
-          await ctx.sqlite
-            .prepare(
-              `SELECT 1 FROM team WHERE lead_employee_id = ? AND archived_at IS NULL
+      )
+      .get(p.userId) as Promise<{ n: number }>,
+    p.employeeId
+      ? ctx.sqlite
+          .prepare(
+            `SELECT 1 FROM team WHERE lead_employee_id = ? AND archived_at IS NULL
                UNION SELECT 1 FROM department WHERE head_employee_id = ? AND archived_at IS NULL
                UNION SELECT 1 FROM employee WHERE manager_employee_id = ? AND status != 'exited'
                UNION SELECT 1 FROM approval_delegation
                  WHERE delegate_employee_id = ? AND starts_on <= ? AND ends_on >= ?
                LIMIT 1`,
-            )
-            .get(p.employeeId, p.employeeId, p.employeeId, p.employeeId, ctx.today, ctx.today),
-        )
-      : false);
+          )
+          .get(p.employeeId, p.employeeId, p.employeeId, p.employeeId, ctx.today, ctx.today)
+      : undefined,
+    weekendDaysFor(ctx),
+  ]);
+  const approvesLeave =
+    p.permissions.includes('leave.request.approve:company') ||
+    Number(pending.n) > 0 ||
+    Boolean(leads);
   return {
     id: p.userId,
     email: p.email,
@@ -396,7 +393,7 @@ export async function currentUserView(ctx: RequestContext) {
     mustChangePassword: Boolean(account.must_change_password),
     companyName: company?.name ?? 'Leave OS',
     timezone: company?.timezone ?? 'UTC',
-    weekendDays: await weekendDaysFor(ctx),
+    weekendDays,
     approvesLeave,
     pendingApprovals: Number(pending.n),
   };
@@ -602,6 +599,15 @@ export async function setEmployeeTemporaryPassword(
     throw new DomainError('USE_OWN_PASSWORD', 'You cannot set your own password here.', {
       httpStatus: 400,
     });
+  }
+  if (displayCode(emp.employee_code) === null) {
+    throw new DomainError(
+      'CODE_NEEDED',
+      'Assign this person an employee ID first (Logins → Assign employee IDs).',
+      {
+        httpStatus: 409,
+      },
+    );
   }
   const temp = chosen ?? generateTemporaryPassword();
   const hash = await hashPassword(temp);

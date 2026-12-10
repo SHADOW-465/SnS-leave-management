@@ -3,11 +3,18 @@
   "installCommand": "pnpm install",
   "buildCommand": "node scripts/vercel-bundle.mjs",
   "outputDirectory": "public",
+  "regions": ["sin1"],
   "functions": {
     "api/index.js": {
       "includeFiles": "api/node_modules/**"
     }
   },
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    }
+  ],
   "rewrites": [
     { "source": "/healthz", "destination": "/api" },
     { "source": "/api/(.*)", "destination": "/api" },

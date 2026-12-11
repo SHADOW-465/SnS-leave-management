@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, EmptyState, ErrorState, Skeleton, StatusPill } from '@sns/ui';
 import { api, can, type Me } from '../api.js';
 import { dayCount, daysLabel, formatRange, initials } from '../format.js';
+import { HomeAttention } from './HomeAttention.js';
 
 type HomeBalance = {
   id: string;
@@ -561,6 +562,7 @@ function AdminHome() {
   const d = q.data;
   return (
     <div className="page">
+      <HomeAttention pendingCount={d.pendingRows.length} />
       <section className="kpi-grid" aria-label="Key numbers">
         {d.kpis.map((k) => (
           <div key={k.label} className="card">

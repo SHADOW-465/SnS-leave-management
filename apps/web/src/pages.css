@@ -1,61 +1,10 @@
 /*
- * Shared page classes for Apply, Requests/Approvals, People, Calendar, Reports and Dialog.
- * Loaded after @sns/ui/product.css. Only adds tokens and classes; it never changes an
- * existing token value, so the brand stays as it is.
+ * Page classes for Apply, Requests/Approvals, People, Calendar and Reports that
+ * @sns/ui/product.css does not provide, plus a few deliberate overrides of it
+ * (larger tap targets on Apply and the request search). Loaded after product.css.
  */
-:root {
-  --accent-subtle-border: #c7d2fe;
-  --accent-subtle-fg: #3730a3;
-  --status-approved-border: #bce3ca;
-  --status-rejected-border: #f5c6c4;
-  --status-pending-border: #f0d799;
-  --status-neutral-border: #deded6;
-  --z-modal: 80;
-}
 
-.kicker {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
-}
-
-/* Modal primitives used by Dialog, TempPasswordDialog and the People dialogs. */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(20, 20, 24, 0.44);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  z-index: var(--z-modal);
-}
-.curved-modal {
-  background: var(--surface-default);
-  border-radius: 18px;
-  box-shadow: var(--shadow-md);
-  width: 100%;
-  max-width: 720px;
-  max-height: 90vh;
-  overflow-y: auto;
-  border: 1px solid var(--border-default);
-}
-.modal-body {
-  padding: 20px 22px;
-}
-.modal-footer {
-  padding: 14px 22px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-}
+/* Dialogs sit at the bottom of a phone screen with full-width buttons. */
 @media (max-width: 520px) {
   .modal-overlay {
     padding: 10px;
@@ -66,143 +15,27 @@
   }
 }
 
-/* Banners */
-.alert-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 11px 14px;
-  border-radius: var(--radius-md);
-  font-size: 13.5px;
-  line-height: 1.45;
-  border: 1px solid var(--border-subtle);
-}
-.alert-banner.is-error {
-  background: var(--status-rejected-bg);
-  border-color: var(--status-rejected-border);
-  color: var(--status-rejected-fg);
-}
-.alert-banner.is-info {
-  background: var(--accent-subtle-bg);
-  border-color: var(--accent-subtle-border);
-  color: var(--accent-subtle-fg);
-}
-.alert-banner.is-warn {
-  background: var(--status-pending-bg);
-  border-color: var(--status-pending-border);
-  color: var(--status-pending-fg);
-}
 .alert-banner a {
   color: inherit;
   font-weight: 600;
   text-decoration: underline;
 }
-.alert-banner-close {
-  margin-left: auto;
-  background: none;
-  border: 0;
-  color: inherit;
-  cursor: pointer;
-  padding: 2px;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-}
 
 /* Apply */
-.segmented {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.segmented-opt {
-  position: relative;
-  display: inline-flex;
-}
-.segmented-opt input[type='radio'] {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-}
 .segmented-opt label {
-  display: inline-flex;
-  align-items: center;
   min-height: 40px;
-  padding: 6px 13px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-default);
-  background: var(--surface-default);
-  color: var(--text-secondary);
-  font-size: 13.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.segmented-opt label:hover {
-  background: var(--surface-raised);
-  color: var(--text-primary);
-}
-.segmented-opt input[type='radio']:checked + label {
-  background: var(--accent-subtle-bg);
-  border-color: var(--accent-default);
-  color: var(--accent-subtle-fg);
-  font-weight: 600;
-}
-.segmented-opt input[type='radio']:focus-visible + label {
-  outline: var(--focus-ring);
-  outline-offset: 2px;
-}
-.quick-dates {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
 }
 .quick-date-chip {
   min-height: 32px;
   padding: 0 12px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-default);
-  background: var(--surface-raised);
-  color: var(--text-secondary);
   font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.quick-date-chip:hover {
-  background: var(--accent-subtle-bg);
-  border-color: var(--accent-subtle-border);
-  color: var(--accent-default);
-}
-.lop-confirm-box {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  background: var(--status-pending-bg);
-  border: 1px solid var(--status-pending-border);
-  color: var(--status-pending-fg);
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.45;
-  cursor: pointer;
 }
 .lop-confirm-box input[type='checkbox'] {
   width: 18px;
   height: 18px;
-  margin: 2px 0 0;
-  flex-shrink: 0;
-  accent-color: var(--accent-default);
 }
 .summary-sticky {
-  position: sticky;
-  top: 76px;
   align-self: start;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
 }
 .balance-strip {
   display: flex;
@@ -234,29 +67,12 @@
   gap: 6px;
   font-size: 13.5px;
 }
-@media (max-width: 768px) {
-  .summary-sticky {
-    position: static;
-  }
-}
 
 /* Requests and approvals */
 .search-field-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
   min-width: 220px;
-  flex: 1;
-  max-width: 340px;
-}
-.search-field-icon {
-  position: absolute;
-  left: 11px;
-  color: var(--text-tertiary);
-  pointer-events: none;
 }
 .search-field-wrap .input {
-  padding-left: 34px;
   height: 40px;
 }
 .queue-group {
@@ -343,37 +159,10 @@
 }
 
 /* Calendar */
-.cal-day.is-today .cal-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-full);
-  background: var(--accent-default);
-  color: var(--text-on-accent);
-}
-.cal-dot {
-  display: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: currentColor;
-  margin-top: 2px;
-}
 .swatch.is-today {
   background: var(--accent-default);
   border-radius: var(--radius-full);
 }
-@media (max-width: 520px) {
-  .cal-tag {
-    display: none;
-  }
-  .cal-dot {
-    display: block;
-  }
-}
-
 /* Reports */
 .reports-period-picker {
   display: flex;
@@ -408,4 +197,26 @@
     padding: 12px;
     gap: 10px;
   }
+  /* The three tabs scroll sideways instead of pushing Teams off the screen. */
+  .page .org-tabs-bar {
+    overflow-x: auto;
+  }
+  .page .org-tab-btn {
+    flex-shrink: 0;
+    padding: 8px 10px;
+  }
+}
+
+/* People and Attendance style their own fields; give those outlines 3:1 against the page. */
+input.people-search-input,
+select.people-select-filter,
+input.form-input,
+select.form-input {
+  border-color: var(--border-strong);
+}
+input.people-search-input:focus,
+select.people-select-filter:focus,
+input.form-input:focus,
+select.form-input:focus {
+  border-color: var(--accent-default);
 }

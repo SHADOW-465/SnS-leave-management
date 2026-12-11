@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Paperclip, X } from 'lucide-react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, Download, Paperclip, Search, X } from 'lucide-react';
 import { Button, EmptyState, ErrorState, Select, Skeleton, StatusPill } from '@sns/ui';
 import { api, ApiError, can, type Me } from '../api.js';
 import {
@@ -13,6 +13,9 @@ import {
   formatRange,
   initials,
 } from '../format.js';
+import { AttentionDialog } from '../Attention.js';
+import { daysWaiting, sortRequests, waitingLabel, type QueueSort } from '../queue-sort.js';
+import { useToast } from '../toast.js';
 
 type DayRow = {
   id: string;
@@ -52,6 +55,8 @@ type Row = {
   reason: string;
   employee_id: string;
   was_self_approved: number;
+  created_at?: string | null;
+  submitted_at?: string | null;
 };
 
 type BalanceSummary = {
@@ -111,12 +116,21 @@ export function QueuePage({ me }: { me: Me }) {
   const [cancelling, setCancelling] = useState<DetailData | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [rejectError, setRejectError] = useState<string | null>(null);
   const qc = useQueryClient();
+  const toast = useToast();
   const base = useLocation().pathname.startsWith('/approvals') ? '/approvals' : '/requests';
   const mine = base === '/requests';
+  const [sort, setSort] = useState<QueueSort | null>(null);
+  // Approvers work oldest first; people looking at their own requests want the latest.
+  const sortMode: QueueSort = sort ?? (mine ? 'newest' : 'oldest');
 
   const q = useQuery({
     queryKey: ['reqs', status, search, base],
+    // Typing in search keeps the list on screen instead of flashing the skeleton.
+    placeholderData: keepPreviousData,
     queryFn: () =>
       api<Row[]>(
         `/api/v1/leave-requests?view=${mine ? 'mine' : 'approvals'}&status=${status}&search=${encodeURIComponent(search)}`,
@@ -149,48 +163,95 @@ export function QueuePage({ me }: { me: Me }) {
   }, [id, rejecting, cancelling, navigate, base]);
 
   async function approve(row: { id: string; version: number }) {
-    await api(`/api/v1/leave-requests/${row.id}/approve`, {
-      method: 'POST',
-      body: JSON.stringify({ expectedVersion: row.version }),
-    });
-    await qc.invalidateQueries();
+    setActionError(null);
+    setBusyId(row.id);
+    try {
+      await api(`/api/v1/leave-requests/${row.id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: row.version }),
+      });
+      await qc.invalidateQueries();
+      toast('Approved. The employee has been told.');
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not approve this request.');
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function reject() {
-    if (!rejecting || rejectReason.trim().length < 3) return;
-    await api(`/api/v1/leave-requests/${rejecting.id}/reject`, {
-      method: 'POST',
-      body: JSON.stringify({
-        expectedVersion: rejecting.version,
-        reason: rejectReason.trim(),
-      }),
-    });
-    setRejecting(null);
-    setRejectReason('');
-    await qc.invalidateQueries();
+    if (!rejecting) return;
+    if (rejectReason.trim().length < 3) {
+      setRejectError('Write a reason of at least 3 characters. The employee will see it.');
+      return;
+    }
+    setRejectError(null);
+    setBusyId(rejecting.id);
+    try {
+      await api(`/api/v1/leave-requests/${rejecting.id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({
+          expectedVersion: rejecting.version,
+          reason: rejectReason.trim(),
+        }),
+      });
+      setRejecting(null);
+      setRejectReason('');
+      await qc.invalidateQueries();
+      toast('Rejected. The employee has been told why.');
+    } catch (err) {
+      setRejectError(err instanceof ApiError ? err.message : 'Could not reject this request.');
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function withdraw(row: { id: string; version: number }) {
-    await api(`/api/v1/leave-requests/${row.id}/withdraw`, {
-      method: 'POST',
-      body: JSON.stringify({ expectedVersion: row.version }),
-    });
-    await qc.invalidateQueries();
+    setActionError(null);
+    setBusyId(row.id);
+    try {
+      await api(`/api/v1/leave-requests/${row.id}/withdraw`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: row.version }),
+      });
+      await qc.invalidateQueries();
+      toast('Request withdrawn.');
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not withdraw this request.');
+    } finally {
+      setBusyId(null);
+    }
   }
 
   // The employee asks; HR or an administrator completes it. Paid days come back, loss of pay
   // days do not (there was nothing to give back).
   async function askToCancel(row: { id: string; version: number }) {
-    await api(`/api/v1/leave-requests/${row.id}/cancel-request`, {
-      method: 'POST',
-      body: JSON.stringify({ expectedVersion: row.version }),
-    });
-    await qc.invalidateQueries();
+    setActionError(null);
+    setBusyId(row.id);
+    try {
+      await api(`/api/v1/leave-requests/${row.id}/cancel-request`, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: row.version }),
+      });
+      await qc.invalidateQueries();
+      toast('Cancellation asked for. HR will complete it.');
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Could not request cancellation for this leave.',
+      );
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function cancelLeave() {
-    if (!cancelling || cancelReason.trim().length < 3) return;
+    if (!cancelling) return;
+    if (cancelReason.trim().length < 3) {
+      setCancelError('Write a reason of at least 3 characters. It is kept in the audit log.');
+      return;
+    }
     setCancelError(null);
+    setBusyId(cancelling.id);
     try {
       await api(`/api/v1/leave-requests/${cancelling.id}/cancel`, {
         method: 'POST',
@@ -199,8 +260,11 @@ export function QueuePage({ me }: { me: Me }) {
       setCancelling(null);
       setCancelReason('');
       await qc.invalidateQueries();
+      toast('Leave cancelled. The paid days are back in the balance.');
     } catch (err) {
       setCancelError(err instanceof ApiError ? err.message : 'Could not cancel this leave.');
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -215,21 +279,78 @@ export function QueuePage({ me }: { me: Me }) {
     );
   }
 
+  const sorted = sortRequests(q.data, sortMode);
+  const waiting = mine ? [] : sorted.filter((r) => r.can_decide);
+  const groups =
+    mine || !waiting.length
+      ? [{ key: 'all', title: '', rows: sorted }]
+      : [
+          { key: 'waiting', title: 'Waiting on you', rows: waiting },
+          ...(sorted.length > waiting.length
+            ? [{ key: 'rest', title: 'Other requests', rows: sorted.filter((r) => !r.can_decide) }]
+            : []),
+        ];
+  const oldestWait = waiting.length
+    ? Math.max(...waiting.map((r) => daysWaiting(r.submitted_at || r.created_at) ?? 0))
+    : null;
+
   return (
     <div className="page">
+      {!mine && !id && waiting.length && status === 'all' && !search ? (
+        <AttentionDialog
+          storageKey="approvals"
+          items={[
+            {
+              key: 'waiting',
+              text: (
+                <>
+                  <strong>
+                    {waiting.length} {waiting.length === 1 ? 'request is' : 'requests are'} waiting
+                    for your decision.
+                  </strong>{' '}
+                  {oldestWait
+                    ? `The oldest has waited ${oldestWait} day${oldestWait === 1 ? '' : 's'}.`
+                    : ''}
+                </>
+              ),
+              action: {
+                label: 'Review the oldest',
+                onClick: () => void navigate(`${base}/${sortRequests(waiting, 'oldest')[0]!.id}`),
+              },
+            },
+          ]}
+        />
+      ) : null}
+      {actionError ? (
+        <div role="alert" className="alert-banner is-error">
+          <AlertCircle size={16} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden />
+          <span>{actionError}</span>
+          <button
+            type="button"
+            className="alert-banner-close"
+            aria-label="Dismiss error"
+            onClick={() => setActionError(null)}
+          >
+            <X size={15} aria-hidden />
+          </button>
+        </div>
+      ) : null}
+
       <div className="toolbar">
         <label className="sr-only" htmlFor="q-search">
           Search requests
         </label>
-        <input
-          id="q-search"
-          className="input"
-          type="search"
-          placeholder="Search person, type or reason"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ minWidth: 260, height: 36, width: 'auto' }}
-        />
+        <div className="search-field-wrap">
+          <Search size={15} className="search-field-icon" aria-hidden />
+          <input
+            id="q-search"
+            className="input"
+            type="search"
+            placeholder="Search person, type or reason"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
         {(
           [
             ['all', 'All'],
@@ -250,160 +371,208 @@ export function QueuePage({ me }: { me: Me }) {
             {label}
           </button>
         ))}
+        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span className="note" style={{ margin: 0 }}>
+            {q.data.length} {q.data.length === 1 ? 'request' : 'requests'}
+          </span>
+          <Select
+            size="sm"
+            aria-label="Sort requests"
+            value={sortMode}
+            onChange={(v) => setSort(v as QueueSort)}
+            options={[
+              { value: 'oldest', label: 'Oldest sent first' },
+              { value: 'newest', label: 'Newest sent first' },
+              { value: 'start', label: 'Soonest leave first' },
+            ]}
+          />
+        </span>
       </div>
 
       <div className="card card-flush">
         {!q.data?.length ? (
           <EmptyState
-            title={search ? `No results for “${search}”` : 'No requests yet'}
+            title={
+              search
+                ? `No results for “${search}”`
+                : status !== 'all'
+                  ? 'Nothing with this status'
+                  : mine
+                    ? 'No requests yet'
+                    : 'Nothing to decide'
+            }
             body={
               search
                 ? 'Clear the search to see everything you can access.'
                 : mine
-                  ? 'When you submit leave, it will appear here with its status.'
-                  : 'Requests waiting for your decision appear here.'
+                  ? 'When you apply for leave, it appears here with its status.'
+                  : 'When someone sends you leave to approve, it appears here and you get a notification.'
             }
             action={
-              search ? <Button onClick={() => setSearch('')}>Clear search</Button> : undefined
+              search ? (
+                <Button onClick={() => setSearch('')}>Clear search</Button>
+              ) : mine && status === 'all' ? (
+                <Button variant="primary" onClick={() => void navigate('/apply')}>
+                  Apply for leave
+                </Button>
+              ) : status !== 'all' ? (
+                <Button onClick={() => setStatus('all')}>Show all requests</Button>
+              ) : undefined
             }
           />
         ) : (
-          <table className="data">
-            <caption className="sr-only">Leave requests</caption>
-            <thead>
-              <tr>
-                <th>Employee</th>
-                <th>Type</th>
-                <th>Dates</th>
-                <th>Days</th>
-                <th>Status</th>
-                <th>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {q.data.map((r) => (
-                <tr
-                  key={r.id}
-                  className="row-clickable"
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`View details for ${r.employee_name} ${r.type_name}`}
-                  onClick={() => void navigate(`${base}/${r.id}`)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      void navigate(`${base}/${r.id}`);
-                    }
-                  }}
-                >
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <span
-                        className="mark"
-                        style={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: '50%',
-                          background: 'var(--surface-selected)',
-                          color: 'var(--accent-default)',
-                          fontSize: 11,
-                          fontWeight: 700,
-                        }}
-                      >
-                        {initials(r.employee_name)}
-                      </span>
-                      <div>
-                        <strong style={{ display: 'block', color: 'var(--text-primary)' }}>
-                          {r.employee_name}
-                        </strong>
-                        <div className="note" style={{ margin: 0 }}>
-                          {r.dept}
+          groups.map((g) => (
+            <div key={g.key} className="table-wrap">
+              {g.title ? (
+                <div className="queue-group">
+                  <strong style={{ fontSize: 13.5 }}>
+                    {g.title} ({g.rows.length})
+                  </strong>
+                  {g.key === 'waiting' ? (
+                    <span className="note" style={{ margin: 0 }}>
+                      Approve here, or open one to see the history first.
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              <table className="data stack-mobile">
+                <caption className="sr-only">{g.title || 'Leave requests'}</caption>
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Type</th>
+                    <th>Dates</th>
+                    <th>Days</th>
+                    <th>Status</th>
+                    <th>
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.rows.map((r) => (
+                    <tr
+                      key={r.id}
+                      className="row-clickable"
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`View details for ${r.employee_name} ${r.type_name}`}
+                      onClick={() => void navigate(`${base}/${r.id}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          void navigate(`${base}/${r.id}`);
+                        }
+                      }}
+                    >
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span
+                            className="mark"
+                            style={{
+                              width: 28,
+                              height: 28,
+                              borderRadius: '50%',
+                              background: 'var(--surface-selected)',
+                              color: 'var(--accent-default)',
+                              fontSize: 11,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {initials(r.employee_name)}
+                          </span>
+                          <div>
+                            <strong style={{ display: 'block', color: 'var(--text-primary)' }}>
+                              {r.employee_name}
+                            </strong>
+                            <div className="note" style={{ margin: 0 }}>
+                              {r.dept}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td>{r.type_name}</td>
-                  <td>{formatRange(r.start_date, r.end_date)}</td>
-                  <td className="mono">
-                    <div>{daysLabel(r.total_half_days)}</div>
-                    {r.lop_half_days && r.lop_half_days > 0 ? (
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          marginTop: 3,
-                          padding: '1px 6px',
-                          fontSize: 10.5,
-                          borderRadius: 999,
-                          background: '#fff1f2',
-                          color: '#be123c',
-                          fontWeight: 650,
-                          letterSpacing: '0.02em',
-                        }}
+                      </td>
+                      <td data-label="Type">{r.type_name}</td>
+                      <td data-label="Dates">
+                        {formatRange(r.start_date, r.end_date)}
+                        {r.status === 'pending_approval' ? (
+                          <span className="age-tag" style={{ display: 'block' }}>
+                            {waitingLabel(daysWaiting(r.submitted_at || r.created_at))}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td data-label="Days" className="mono">
+                        <div>{daysLabel(r.total_half_days)}</div>
+                        {r.lop_half_days && r.lop_half_days > 0 ? (
+                          <span className="lop-tag">{daysLabel(r.lop_half_days)} LOP</span>
+                        ) : null}
+                      </td>
+                      <td data-label="Status">
+                        <StatusPill status={r.status} />
+                        {r.waiting_on ? (
+                          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                            Waiting for {r.waiting_on}
+                          </div>
+                        ) : null}
+                        {r.was_self_approved ? (
+                          <div className="note" style={{ margin: '4px 0 0' }}>
+                            Self-approved
+                          </div>
+                        ) : null}
+                      </td>
+                      <td
+                        className="cell-actions"
+                        style={{ textAlign: 'right', whiteSpace: 'nowrap' }}
                       >
-                        {daysLabel(r.lop_half_days)} LOP
-                      </span>
-                    ) : null}
-                  </td>
-                  <td>
-                    <StatusPill status={r.status} />
-                    {r.waiting_on ? (
-                      <div className="muted" style={{ fontSize: 12 }}>
-                        Waiting for {r.waiting_on}
-                      </div>
-                    ) : null}
-                    {r.was_self_approved ? (
-                      <div className="note" style={{ margin: '4px 0 0' }}>
-                        Self-approved
-                      </div>
-                    ) : null}
-                  </td>
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {r.can_decide ? (
-                      <>
-                        <Button
-                          variant="success"
-                          size="sm"
-                          aria-label={`Approve ${r.employee_name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void approve(r);
-                          }}
-                          style={{ marginRight: 6 }}
-                        >
-                          Approve
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          aria-label={`Reject ${r.employee_name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setRejecting(r);
-                            setRejectReason('');
-                          }}
-                        >
-                          Reject
-                        </Button>
-                      </>
-                    ) : null}
-                    {mine && r.status === 'pending_approval' ? (
-                      <Button
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void withdraw(r);
-                        }}
-                      >
-                        Withdraw
-                      </Button>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                        {r.can_decide ? (
+                          <>
+                            <Button
+                              variant="success"
+                              size="sm"
+                              disabled={busyId === r.id}
+                              aria-label={`Approve ${r.employee_name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void approve(r);
+                              }}
+                              style={{ marginRight: 6 }}
+                            >
+                              {busyId === r.id ? 'Saving…' : 'Approve'}
+                            </Button>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              disabled={busyId === r.id}
+                              aria-label={`Reject ${r.employee_name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRejecting(r);
+                                setRejectReason('');
+                                setRejectError(null);
+                              }}
+                            >
+                              Reject
+                            </Button>
+                          </>
+                        ) : null}
+                        {mine && r.status === 'pending_approval' ? (
+                          <Button
+                            size="sm"
+                            disabled={busyId === r.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void withdraw(r);
+                            }}
+                          >
+                            {busyId === r.id ? 'Withdrawing…' : 'Withdraw'}
+                          </Button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))
         )}
       </div>
 
@@ -512,7 +681,10 @@ export function QueuePage({ me }: { me: Me }) {
                       <dd
                         className="mono"
                         style={{
-                          color: (detail.data.lop_half_days ?? 0) > 0 ? '#be123c' : undefined,
+                          color:
+                            (detail.data.lop_half_days ?? 0) > 0
+                              ? 'var(--status-rejected-fg)'
+                              : undefined,
                           fontWeight: (detail.data.lop_half_days ?? 0) > 0 ? 650 : undefined,
                         }}
                       >
@@ -817,16 +989,19 @@ export function QueuePage({ me }: { me: Me }) {
                       <Button
                         variant="success"
                         style={{ flex: 1 }}
+                        disabled={busyId === detail.data.id}
                         onClick={() => void approve(detail.data!)}
                       >
-                        Approve request
+                        {busyId === detail.data.id ? 'Approving…' : 'Approve request'}
                       </Button>
                       <Button
                         variant="danger"
                         style={{ flex: 1 }}
+                        disabled={busyId === detail.data.id}
                         onClick={() => {
                           setRejecting(detail.data!);
                           setRejectReason('');
+                          setRejectError(null);
                         }}
                       >
                         Reject request
@@ -835,14 +1010,22 @@ export function QueuePage({ me }: { me: Me }) {
                   ) : null}
 
                   {mine && detail.data.status === 'pending_approval' ? (
-                    <Button style={{ flex: 1 }} onClick={() => void withdraw(detail.data!)}>
-                      Withdraw request
+                    <Button
+                      style={{ flex: 1 }}
+                      disabled={busyId === detail.data.id}
+                      onClick={() => void withdraw(detail.data!)}
+                    >
+                      {busyId === detail.data.id ? 'Withdrawing…' : 'Withdraw request'}
                     </Button>
                   ) : null}
 
                   {mine && detail.data.status === 'approved' ? (
-                    <Button style={{ flex: 1 }} onClick={() => void askToCancel(detail.data!)}>
-                      Ask to cancel this leave
+                    <Button
+                      style={{ flex: 1 }}
+                      disabled={busyId === detail.data.id}
+                      onClick={() => void askToCancel(detail.data!)}
+                    >
+                      {busyId === detail.data.id ? 'Sending…' : 'Ask to cancel this leave'}
                     </Button>
                   ) : null}
 
@@ -852,6 +1035,7 @@ export function QueuePage({ me }: { me: Me }) {
                     <Button
                       variant="danger"
                       style={{ flex: 1 }}
+                      disabled={busyId === detail.data.id}
                       onClick={() => {
                         setCancelling(detail.data!);
                         setCancelReason('');
@@ -919,9 +1103,9 @@ export function QueuePage({ me }: { me: Me }) {
               <Button
                 variant="danger"
                 onClick={() => void cancelLeave()}
-                disabled={cancelReason.trim().length < 3}
+                disabled={busyId === cancelling.id}
               >
-                Cancel leave
+                {busyId === cancelling.id ? 'Cancelling…' : 'Cancel leave'}
               </Button>
               <Button onClick={() => setCancelling(null)}>Keep the leave</Button>
             </div>
@@ -962,13 +1146,18 @@ export function QueuePage({ me }: { me: Me }) {
                 placeholder="Explain why this request is being rejected..."
               />
             </div>
+            {rejectError ? (
+              <p role="alert" className="form-error">
+                {rejectError}
+              </p>
+            ) : null}
             <div className="toolbar">
               <Button
                 variant="danger"
                 onClick={() => void reject()}
-                disabled={rejectReason.trim().length < 3}
+                disabled={busyId === rejecting.id}
               >
-                Reject request
+                {busyId === rejecting.id ? 'Rejecting…' : 'Reject request'}
               </Button>
               <Button onClick={() => setRejecting(null)}>Keep pending</Button>
             </div>
@@ -994,6 +1183,10 @@ function ReassignBox({ requestId }: { requestId: string }) {
   });
   async function send() {
     setMsg(null);
+    if (!to) {
+      setMsg({ ok: false, text: 'Choose who should approve it instead.' });
+      return;
+    }
     try {
       const r = await api<{ message?: string }>(`/api/v1/leave-requests/${requestId}/reassign`, {
         method: 'POST',
@@ -1020,7 +1213,7 @@ function ReassignBox({ requestId }: { requestId: string }) {
           onChange={setTo}
           options={(people.data?.candidates ?? []).map((c) => ({ value: c.id, label: c.name }))}
         />
-        <Button size="sm" disabled={!to} onClick={() => void send()}>
+        <Button size="sm" onClick={() => void send()}>
           Reassign
         </Button>
       </div>

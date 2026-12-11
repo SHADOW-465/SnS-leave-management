@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@sns/ui';
 import { api, ApiError } from '../api.js';
 import { setupPayload } from '../setup-form.js';
@@ -14,7 +15,7 @@ export function SetupPage({
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [showAdminPass, setShowAdminPass] = useState(true);
+  const [showAdminPass, setShowAdminPass] = useState(false);
   const [form, setForm] = useState({
     companyName: 'Simon & Sons',
     timezone: 'Asia/Kolkata',
@@ -73,9 +74,10 @@ export function SetupPage({
           </p>
         </div>
         {error ? (
-          <p role="alert" style={{ color: 'var(--status-rejected-fg)' }}>
-            {error}
-          </p>
+          <div role="alert" className="alert-banner is-error">
+            <AlertCircle size={16} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden />
+            <span>{error}</span>
+          </div>
         ) : null}
         <div className="field">
           <label htmlFor="s-co">Company name</label>
@@ -145,34 +147,27 @@ export function SetupPage({
           />
         </div>
         <div className="field">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <label htmlFor="s-pass" style={{ margin: 0 }}>
-              Password (12+ characters)
-            </label>
+          <label htmlFor="s-pass">Password (12+ characters)</label>
+          <div className="pass-input-wrap">
+            <input
+              id="s-pass"
+              className="input"
+              type={showAdminPass ? 'text' : 'password'}
+              autoComplete="new-password"
+              required
+              minLength={12}
+              value={form.adminPassword}
+              onChange={(e) => setForm({ ...form, adminPassword: e.target.value })}
+            />
             <button
               type="button"
-              onClick={() => setShowAdminPass(!showAdminPass)}
-              style={{
-                background: 'none',
-                border: 'none',
-                padding: 0,
-                fontSize: 12,
-                color: 'var(--brand-primary, #0284c7)',
-                cursor: 'pointer',
-              }}
+              className="pass-toggle"
+              aria-label={showAdminPass ? 'Hide password' : 'Show password'}
+              onClick={() => setShowAdminPass((v) => !v)}
             >
-              {showAdminPass ? 'Hide' : 'Show'}
+              {showAdminPass ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
             </button>
           </div>
-          <input
-            id="s-pass"
-            className="input"
-            type={showAdminPass ? 'text' : 'password'}
-            required
-            minLength={12}
-            value={form.adminPassword}
-            onChange={(e) => setForm({ ...form, adminPassword: e.target.value })}
-          />
         </div>
         {setupTokenRequired ? (
           <div className="field">

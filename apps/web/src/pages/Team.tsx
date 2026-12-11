@@ -1,11 +1,26 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, UserCheck, Users } from 'lucide-react';
+import { Button, EmptyState, ErrorState, Skeleton } from '@sns/ui';
 import { api } from '../api.js';
-import { initials } from '../format.js';
-import { Users, UserCheck, CalendarDays, Clock } from 'lucide-react';
+import { formatRange, initials } from '../format.js';
+
+function shiftIso(iso: string, days: number): string {
+  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function todayIso(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
 
 export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
-  const from = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
+  const [from, setFrom] = useState(today);
   const q = useQuery({
     queryKey: ['avail', from],
     queryFn: () =>
@@ -27,7 +42,7 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
       const dow = dateObj.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
       const dayNum = dateObj.getUTCDay();
       const isWeekend = weekendDays.includes(dayNum);
-      const isToday = d === from;
+      const isToday = d === today;
       return {
         iso: d,
         dayOfMonth: d.slice(8),
@@ -36,22 +51,23 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
         isToday,
       };
     });
-  }, [q.data?.dates, from, weekendDays]);
+  }, [q.data?.dates, today, weekendDays]);
 
   const stats = useMemo(() => {
     if (!q.data?.rows || !parsedDates.length) {
       return { total: 0, inToday: 0, leaveToday: 0, pendingCount: 0 };
     }
     const total = q.data.rows.length;
+    const todayIndex = parsedDates.findIndex((d) => d.isToday);
+    const refIndex = todayIndex >= 0 ? todayIndex : 0;
     let inToday = 0;
     let leaveToday = 0;
     let pendingCount = 0;
 
     for (const row of q.data.rows) {
-      // Cell 0 is today
-      const todayCell = row.cells[0];
-      if (todayCell) {
-        if (todayCell.kind === 'approved') leaveToday++;
+      const refCell = row.cells[refIndex];
+      if (refCell) {
+        if (refCell.kind === 'approved') leaveToday++;
         else inToday++;
       }
       for (const c of row.cells) {
@@ -61,33 +77,46 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
     return { total, inToday, leaveToday, pendingCount };
   }, [q.data?.rows, parsedDates]);
 
-  if (q.isPending) {
+  if (q.isPending) return <Skeleton rows={6} />;
+  if (q.isError) {
     return (
-      <div className="page">
-        <div className="avail-card">
-          <p style={{ color: 'var(--text-secondary)' }}>Loading team availability…</p>
-        </div>
-      </div>
+      <ErrorState
+        title="Could not load team availability"
+        body={
+          q.error instanceof Error
+            ? q.error.message
+            : 'Check that the Leave OS server is running, then try again.'
+        }
+        onRetry={() => void q.refetch()}
+      />
     );
   }
 
   if (!q.data?.rows.length) {
     return (
-      <div className="page">
-        <div className="avail-card">
-          <p style={{ color: 'var(--text-secondary)' }}>No people are visible in your scope yet.</p>
-        </div>
+      <div className="card">
+        <EmptyState
+          title="No team members in view"
+          body="People in your team or department appear here once they are added in Employees."
+        />
       </div>
     );
   }
+
+  const startRange = q.data.dates[0] ?? from;
+  const endRange = q.data.dates.at(-1) ?? from;
+  const showingToday = from === today;
 
   return (
     <div className="page" style={{ maxWidth: 1280 }}>
       {/* KPI Stats Grid */}
       <div className="avail-kpi-grid">
         <div className="avail-kpi-card">
-          <div className="avail-kpi-icon" style={{ background: '#e0e7ff', color: '#4338ca' }}>
-            <Users size={18} />
+          <div
+            className="avail-kpi-icon"
+            style={{ background: 'var(--accent-subtle-bg)', color: 'var(--accent-default)' }}
+          >
+            <Users size={18} aria-hidden />
           </div>
           <div>
             <span className="avail-kpi-label">Team Members</span>
@@ -96,31 +125,44 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
         </div>
 
         <div className="avail-kpi-card">
-          <div className="avail-kpi-icon" style={{ background: '#dcfce7', color: '#15803d' }}>
-            <UserCheck size={18} />
+          <div
+            className="avail-kpi-icon"
+            style={{ background: 'var(--status-approved-bg)', color: 'var(--status-approved-fg)' }}
+          >
+            <UserCheck size={18} aria-hidden />
           </div>
           <div>
-            <span className="avail-kpi-label">In Office Today</span>
+            <span className="avail-kpi-label">
+              {showingToday ? 'In Office Today' : 'In Office (Start Day)'}
+            </span>
             <strong className="avail-kpi-val">{stats.inToday}</strong>
           </div>
         </div>
 
         <div className="avail-kpi-card">
-          <div className="avail-kpi-icon" style={{ background: '#fee2e2', color: '#b91c1c' }}>
-            <CalendarDays size={18} />
+          <div
+            className="avail-kpi-icon"
+            style={{ background: 'var(--status-rejected-bg)', color: 'var(--status-rejected-fg)' }}
+          >
+            <CalendarDays size={18} aria-hidden />
           </div>
           <div>
-            <span className="avail-kpi-label">On Leave Today</span>
+            <span className="avail-kpi-label">
+              {showingToday ? 'On Leave Today' : 'On Leave (Start Day)'}
+            </span>
             <strong className="avail-kpi-val">{stats.leaveToday}</strong>
           </div>
         </div>
 
         <div className="avail-kpi-card">
-          <div className="avail-kpi-icon" style={{ background: '#fef3c7', color: '#b45309' }}>
-            <Clock size={18} />
+          <div
+            className="avail-kpi-icon"
+            style={{ background: 'var(--status-pending-bg)', color: 'var(--status-pending-fg)' }}
+          >
+            <Clock size={18} aria-hidden />
           </div>
           <div>
-            <span className="avail-kpi-label">Pending Requests</span>
+            <span className="avail-kpi-label">Pending in Window</span>
             <strong className="avail-kpi-val">{stats.pendingCount}</strong>
           </div>
         </div>
@@ -130,36 +172,50 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
       <section className="avail-card">
         <div className="avail-card-header">
           <div>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
-              Next 14 days · Who is available
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 650, color: 'var(--text-primary)' }}>
+              14-day team availability
             </h2>
             <p className="note" style={{ margin: '4px 0 0', color: 'var(--text-secondary)' }}>
-              Schedule range {q.data.dates[0]} to {q.data.dates.at(-1)}. Scroll horizontally on
-              smaller screens.
+              {formatRange(startRange, endRange)}. Scroll horizontally on smaller screens.
             </p>
           </div>
 
-          {/* Interactive Legend */}
-          <div className="avail-legend">
-            <div className="legend-item">
-              <span className="legend-swatch swatch-in" />
-              <span>In office</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <Button size="sm" onClick={() => setFrom((f) => shiftIso(f, -14))}>
+                <ChevronLeft size={14} aria-hidden />
+                Previous 14 days
+              </Button>
+              <Button size="sm" disabled={showingToday} onClick={() => setFrom(today)}>
+                Today
+              </Button>
+              <Button size="sm" onClick={() => setFrom((f) => shiftIso(f, 14))}>
+                Next 14 days
+                <ChevronRight size={14} aria-hidden />
+              </Button>
             </div>
-            <div className="legend-item">
-              <span className="legend-swatch swatch-pending" />
-              <span>Pending</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-swatch swatch-approved" />
-              <span>Approved leave</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-swatch swatch-holiday" />
-              <span>Holiday</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-swatch swatch-weekend" />
-              <span>Weekend</span>
+
+            <div className="avail-legend">
+              <div className="legend-item">
+                <span className="legend-swatch swatch-in" />
+                <span>In office</span>
+              </div>
+              <div className="legend-item">
+                <span className="legend-swatch swatch-pending" />
+                <span>Pending</span>
+              </div>
+              <div className="legend-item">
+                <span className="legend-swatch swatch-approved" />
+                <span>Approved leave</span>
+              </div>
+              <div className="legend-item">
+                <span className="legend-swatch swatch-holiday" />
+                <span>Holiday</span>
+              </div>
+              <div className="legend-item">
+                <span className="legend-swatch swatch-weekend" />
+                <span>Weekend</span>
+              </div>
             </div>
           </div>
         </div>
@@ -230,18 +286,17 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
         .avail-kpi-grid {
           display: grid;
           grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-          gap: 14px;
-          margin-bottom: 18px;
+          gap: 12px;
         }
         .avail-kpi-card {
-          background: #ffffff;
-          border: 1.5px solid #dcdcd4;
+          background: var(--surface-default);
+          border: 1px solid var(--border-subtle);
           border-radius: 12px;
           padding: 14px 16px;
           display: flex;
           align-items: center;
           gap: 14px;
-          box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+          box-shadow: var(--shadow-sm);
         }
         .avail-kpi-icon {
           width: 40px;
@@ -255,38 +310,38 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
         .avail-kpi-label {
           display: block;
           font-size: 12px;
-          font-weight: 500;
+          font-weight: 600;
           color: var(--text-secondary);
         }
         .avail-kpi-val {
           font-size: 20px;
           font-weight: 700;
+          font-variant-numeric: tabular-nums;
           color: var(--text-primary);
           line-height: 1.2;
         }
         .avail-card {
-          background: #ffffff;
-          border: 1.5px solid #dcdcd4;
+          background: var(--surface-default);
+          border: 1px solid var(--border-subtle);
           border-radius: 14px;
-          padding: 20px;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+          padding: 18px 20px;
         }
         .avail-card-header {
           display: flex;
           flex-wrap: wrap;
           align-items: center;
           justify-content: space-between;
-          gap: 16px;
-          margin-bottom: 18px;
-          padding-bottom: 16px;
-          border-bottom: 1.5px solid #e5e5df;
+          gap: 14px;
+          margin-bottom: 16px;
+          padding-bottom: 14px;
+          border-bottom: 1px solid var(--border-subtle);
         }
         .avail-legend {
           display: flex;
           flex-wrap: wrap;
           align-items: center;
-          gap: 14px;
-          font-size: 12.5px;
+          gap: 12px;
+          font-size: 12px;
           font-weight: 500;
           color: var(--text-secondary);
         }
@@ -296,36 +351,36 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
           gap: 6px;
         }
         .legend-swatch {
-          width: 14px;
-          height: 14px;
+          width: 13px;
+          height: 13px;
           border-radius: 4px;
           display: inline-block;
         }
         .swatch-in {
-          background: #ffffff;
-          border: 1.5px solid #94a3b8;
+          background: var(--surface-default);
+          border: 1.5px solid var(--border-strong);
         }
         .swatch-pending {
-          background: #fef3c7;
-          border: 1.5px solid #d97706;
+          background: var(--status-pending-bg);
+          border: 1.5px solid var(--status-pending-fg);
         }
         .swatch-approved {
-          background: #e0e7ff;
-          border: 1.5px solid #4f46e5;
+          background: var(--accent-subtle-bg);
+          border: 1.5px solid var(--accent-default);
         }
         .swatch-holiday {
-          background: #fee2e2;
-          border: 1.5px solid #dc2626;
+          background: var(--status-rejected-bg);
+          border: 1.5px solid var(--status-rejected-fg);
         }
         .swatch-weekend {
-          background: #f1f5f9;
-          border: 1.5px dashed #94a3b8;
+          background: var(--surface-sunken);
+          border: 1.5px dashed var(--border-strong);
         }
         .avail-table-wrapper {
           overflow-x: auto;
-          border: 1.5px solid #dcdcd4;
+          border: 1px solid var(--border-default);
           border-radius: 10px;
-          background: #ffffff;
+          background: var(--surface-default);
         }
         .avail-table {
           width: 100%;
@@ -337,32 +392,32 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
         .avail-th-person {
           position: sticky;
           left: 0;
-          background: #fbfbfa;
+          background: var(--surface-raised);
           z-index: 3;
           text-align: left;
           padding: 12px 16px;
           font-size: 12.5px;
           font-weight: 700;
           color: var(--text-primary);
-          border-bottom: 2px solid #cbd5e1;
-          border-right: 2px solid #cbd5e1;
+          border-bottom: 1px solid var(--border-default);
+          border-right: 1px solid var(--border-default);
           min-width: 180px;
           width: 180px;
         }
         .avail-th-date {
           padding: 8px 4px;
           text-align: center;
-          border-bottom: 2px solid #cbd5e1;
-          border-right: 1px solid #e2e8f0;
-          background: #f8fafc;
-          min-width: 44px;
+          border-bottom: 1px solid var(--border-default);
+          border-right: 1px solid var(--border-subtle);
+          background: var(--surface-raised);
+          min-width: 46px;
         }
         .avail-th-date.is-weekend-col {
-          background: #f1f5f9;
+          background: var(--surface-sunken);
         }
         .avail-th-date.is-today-col {
-          background: #eff6ff;
-          border-bottom-color: #3b82f6;
+          background: var(--accent-subtle-bg);
+          border-bottom-color: var(--accent-default);
         }
         .th-dow {
           font-size: 11px;
@@ -385,28 +440,25 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
           text-transform: uppercase;
           padding: 1px 4px;
           border-radius: 3px;
-          background: #2563eb;
-          color: #ffffff;
+          background: var(--accent-default);
+          color: var(--text-on-accent);
           margin-top: 3px;
         }
-        .avail-tr {
-          transition: background 0.1s ease;
-        }
         .avail-tr:hover {
-          background: #f8fafc;
+          background: var(--surface-raised);
         }
         .avail-tr:hover .avail-td-person {
-          background: #f8fafc;
+          background: var(--surface-raised);
         }
         .avail-td-person {
           position: sticky;
           left: 0;
-          background: #ffffff;
+          background: var(--surface-default);
           z-index: 2;
           padding: 10px 16px;
           text-align: left;
-          border-bottom: 1px solid #e2e8f0;
-          border-right: 2px solid #cbd5e1;
+          border-bottom: 1px solid var(--border-subtle);
+          border-right: 1px solid var(--border-default);
         }
         .person-row {
           display: flex;
@@ -417,8 +469,8 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
           width: 32px;
           height: 32px;
           border-radius: 8px;
-          background: #e0e7ff;
-          color: #4338ca;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
           font-weight: 700;
           font-size: 11.5px;
           display: flex;
@@ -443,11 +495,11 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
         .avail-td-cell {
           padding: 5px 4px;
           text-align: center;
-          border-bottom: 1px solid #e2e8f0;
-          border-right: 1px solid #e2e8f0;
+          border-bottom: 1px solid var(--border-subtle);
+          border-right: 1px solid var(--border-subtle);
         }
         .avail-td-cell.is-weekend-col {
-          background: rgba(241, 245, 249, 0.6);
+          background: var(--surface-sunken);
         }
         .grid-cell {
           height: 32px;
@@ -456,57 +508,35 @@ export function TeamPage({ weekendDays = [0, 6] }: { weekendDays?: number[] }) {
           align-items: center;
           justify-content: center;
           cursor: default;
-          transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
-        }
-        .grid-cell:hover {
-          transform: translateY(-1px) scale(1.03);
-          z-index: 1;
+          transition:
+            border-color 150ms ease,
+            background-color 150ms ease;
         }
         .cell-in {
-          background: #ffffff;
-          border: 1.5px solid #94a3b8;
-        }
-        .cell-in:hover {
-          border-color: #475569;
-          box-shadow: 0 2px 5px rgba(0,0,0,0.08);
-          background: #f8fafc;
+          background: var(--surface-default);
+          border: 1px solid var(--border-default);
         }
         .cell-weekend {
-          background: #f1f5f9;
-          border: 1.5px dashed #94a3b8;
-        }
-        .cell-weekend:hover {
-          border-color: #64748b;
+          background: var(--surface-sunken);
+          border: 1px dashed var(--border-default);
         }
         .cell-approved {
-          background: #e0e7ff;
-          border: 1.5px solid #4f46e5;
-          color: #3730a3;
+          background: var(--accent-subtle-bg);
+          border: 1.5px solid var(--accent-default);
+          color: var(--accent-subtle-fg);
           font-weight: 600;
-        }
-        .cell-approved:hover {
-          border-color: #3730a3;
-          box-shadow: 0 2px 8px rgba(79, 70, 229, 0.35);
         }
         .cell-pending {
-          background: #fef3c7;
-          border: 1.5px solid #d97706;
-          color: #92400e;
+          background: var(--status-pending-bg);
+          border: 1.5px solid var(--status-pending-fg);
+          color: var(--status-pending-fg);
           font-weight: 600;
-        }
-        .cell-pending:hover {
-          border-color: #b45309;
-          box-shadow: 0 2px 8px rgba(217, 119, 6, 0.35);
         }
         .cell-holiday {
-          background: #fee2e2;
-          border: 1.5px solid #dc2626;
-          color: #991b1b;
+          background: var(--status-rejected-bg);
+          border: 1.5px solid var(--status-rejected-fg);
+          color: var(--status-rejected-fg);
           font-weight: 600;
-        }
-        .cell-holiday:hover {
-          border-color: #991b1b;
-          box-shadow: 0 2px 8px rgba(220, 38, 38, 0.35);
         }
         .cell-indicator {
           font-size: 10px;

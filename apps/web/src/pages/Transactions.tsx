@@ -82,14 +82,13 @@ export function TransactionsPage({ me }: { me: Me }) {
 
   return (
     <div className="tx">
-      <header>
-        <h1>Leave transactions</h1>
-        <p className="muted">
+      <div className="page-bar">
+        <p className="page-bar-desc">
           Every change to a leave balance — monthly credits, approved leave, cancellations and
           manual adjustments — with the balance after each. Balances are always calculated from this
           record; nobody edits a balance directly.
         </p>
-      </header>
+      </div>
 
       <section className="card toolbar">
         {seesEveryone ? (

@@ -69,7 +69,7 @@ export function ProfilePage() {
   return (
     <div className="profile">
       <section className="card">
-        <h1>{e?.name ?? email}</h1>
+        <h2>{e?.name ?? email}</h2>
         <p className="muted">
           Signs in as {email}
           {e ? ` or ${e.code}` : ''} · {roles.map((r) => ROLE_NAMES[r] ?? r).join(', ')}
@@ -89,7 +89,7 @@ export function ProfilePage() {
       </section>
       <style>{`
         .profile .card { background:#fff; border:1px solid var(--border-subtle); border-radius:12px; padding:20px 22px; max-width:720px; }
-        .profile h1 { margin:0 0 4px; font-size:22px; }
+        .profile h2 { margin:0 0 4px; font-size:20px; }
         .profile .muted { color:var(--text-secondary); }
         .profile .small { font-size:12.5px; }
         .profile dl { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px 24px; margin:18px 0; }

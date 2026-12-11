@@ -318,6 +318,7 @@ export function AttendancePage({ me }: { me: Me }) {
 
   const metrics = q.data?.metrics;
   const rows = q.data?.rows ?? [];
+  const recordsToday = metrics?.todayRecords ?? metrics?.todayDistinctEmployees ?? 0;
 
   return (
     <div className="att-container">
@@ -372,7 +373,10 @@ export function AttendancePage({ me }: { me: Me }) {
       {/* KPI Overview Grid */}
       <div className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-icon-wrap" style={{ background: '#ecfdf5', color: '#059669' }}>
+          <div
+            className="kpi-icon-wrap"
+            style={{ background: 'var(--status-approved-bg)', color: 'var(--status-approved-fg)' }}
+          >
             <Radio size={18} />
           </div>
           <div className="kpi-content">
@@ -385,14 +389,17 @@ export function AttendancePage({ me }: { me: Me }) {
                   0}
               </span>
               <span className="kpi-subtext">
-                {metrics?.todayRecords ?? metrics?.todayDistinctEmployees ?? 0} records today
+                {recordsToday} {recordsToday === 1 ? 'record' : 'records'} today
               </span>
             </div>
           </div>
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-icon-wrap" style={{ background: '#eff6ff', color: '#2563eb' }}>
+          <div
+            className="kpi-icon-wrap"
+            style={{ background: 'var(--accent-subtle-bg)', color: 'var(--accent-default)' }}
+          >
             <LogIn size={18} />
           </div>
           <div className="kpi-content">
@@ -413,7 +420,10 @@ export function AttendancePage({ me }: { me: Me }) {
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-icon-wrap" style={{ background: '#fdf4ff', color: '#9333ea' }}>
+          <div
+            className="kpi-icon-wrap"
+            style={{ background: 'var(--accent-subtle-bg)', color: 'var(--accent-default)' }}
+          >
             <LogOut size={18} />
           </div>
           <div className="kpi-content">
@@ -432,7 +442,10 @@ export function AttendancePage({ me }: { me: Me }) {
         </div>
 
         <div className="kpi-card">
-          <div className="kpi-icon-wrap" style={{ background: '#f8fafc', color: '#475569' }}>
+          <div
+            className="kpi-icon-wrap"
+            style={{ background: 'var(--status-neutral-bg)', color: 'var(--text-secondary)' }}
+          >
             <History size={18} />
           </div>
           <div className="kpi-content">
@@ -617,7 +630,7 @@ export function AttendancePage({ me }: { me: Me }) {
 
                       <td>
                         <div className="time-cell">
-                          <LogIn size={13} style={{ color: '#10b981' }} />
+                          <LogIn size={13} style={{ color: 'var(--status-approved-fg)' }} />
                           <span className="mono-time" title={r.first_login_at ?? 'No entry time'}>
                             {formatTimeOnly(r.first_login_at)}
                           </span>
@@ -626,7 +639,7 @@ export function AttendancePage({ me }: { me: Me }) {
 
                       <td>
                         <div className="time-cell">
-                          <LogOut size={13} style={{ color: '#6366f1' }} />
+                          <LogOut size={13} style={{ color: 'var(--accent-default)' }} />
                           <span className="mono-time" title={r.last_logout_at ?? 'Still signed in'}>
                             {r.last_logout_at ? formatTimeOnly(r.last_logout_at) : 'Still in'}
                           </span>
@@ -822,7 +835,9 @@ export function AttendancePage({ me }: { me: Me }) {
                             size={13}
                             style={{ display: 'inline', margin: '0 4px', verticalAlign: 'middle' }}
                           />
-                          <strong style={{ color: '#047857' }}>{c.new_value}</strong>
+                          <strong style={{ color: 'var(--status-approved-fg)' }}>
+                            {c.new_value}
+                          </strong>
                         </div>
                         <p
                           style={{
@@ -1027,7 +1042,7 @@ export function AttendancePage({ me }: { me: Me }) {
                 )}
 
                 <div className="upload-dropzone">
-                  <FileUp size={28} style={{ color: 'var(--brand-primary)', marginBottom: 6 }} />
+                  <FileUp size={28} style={{ color: 'var(--accent-default)', marginBottom: 6 }} />
                   <p style={{ margin: '0 0 6px', fontWeight: 600, fontSize: 14 }}>
                     Choose a CSV file to upload
                   </p>
@@ -1079,7 +1094,13 @@ export function AttendancePage({ me }: { me: Me }) {
                         marginBottom: 6,
                       }}
                     >
-                      <span style={{ fontSize: 13, fontWeight: 600, color: '#047857' }}>
+                      <span
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: 'var(--status-approved-fg)',
+                        }}
+                      >
                         Preview: {parsedCsvRows.length} valid row(s) ready to import
                       </span>
                     </div>
@@ -1201,7 +1222,7 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .btn-secondary-link:hover {
-          background: var(--surface-subtle);
+          background: var(--surface-raised);
           border-color: var(--border-strong);
         }
 
@@ -1276,8 +1297,8 @@ export function AttendancePage({ me }: { me: Me }) {
         .kpi-name-tag {
           font-size: 11.5px;
           font-weight: 600;
-          background: #eff6ff;
-          color: #1d4ed8;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
           padding: 2px 6px;
           border-radius: 4px;
           max-width: 90px;
@@ -1331,7 +1352,7 @@ export function AttendancePage({ me }: { me: Me }) {
 
         .search-input {
           width: 100%;
-          border: 1.5px solid var(--border-default);
+          border: 1.5px solid var(--border-strong);
           border-radius: 8px;
           padding: 7px 32px 7px 32px;
           font-size: 13.5px;
@@ -1341,7 +1362,7 @@ export function AttendancePage({ me }: { me: Me }) {
 
         .search-input:focus {
           outline: none;
-          border-color: var(--brand-primary);
+          border-color: var(--accent-default);
         }
 
         .clear-btn {
@@ -1358,10 +1379,10 @@ export function AttendancePage({ me }: { me: Me }) {
           display: flex;
           align-items: center;
           gap: 4px;
-          border: 1.5px solid var(--border-default);
+          border: 1.5px solid var(--border-strong);
           border-radius: 8px;
           padding: 2px;
-          background: var(--surface-subtle);
+          background: var(--surface-raised);
         }
 
         .date-preset-btn {
@@ -1393,11 +1414,17 @@ export function AttendancePage({ me }: { me: Me }) {
           cursor: pointer;
         }
 
+        .custom-date-picker:focus-visible {
+          outline: 2px solid var(--accent-default);
+          outline-offset: 2px;
+          border-radius: 4px;
+        }
+
         .filter-select-wrap {
           display: flex;
           align-items: center;
           gap: 6px;
-          border: 1.5px solid var(--border-default);
+          border: 1.5px solid var(--border-strong);
           border-radius: 8px;
           padding: 5px 10px;
           background: #fff;
@@ -1433,14 +1460,14 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .att-table th {
-          background: #f8fafc;
-          color: #334155;
+          background: var(--surface-raised);
+          color: var(--text-secondary);
           font-size: 12px;
           font-weight: 700;
           text-transform: uppercase;
           letter-spacing: 0.05em;
           padding: 12px 16px;
-          border-bottom: 2px solid #cbd5e1;
+          border-bottom: 2px solid var(--border-default);
         }
 
         .att-table td {
@@ -1455,15 +1482,15 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .att-table tr:hover td {
-          background: #f8fafc;
+          background: var(--surface-raised);
         }
 
         .row-today td {
-          background: #f0fdf4;
+          background: var(--status-approved-bg);
         }
 
         .row-today:hover td {
-          background: #dcfce7;
+          background: #dff3e6;
         }
 
         /* Table Cells */
@@ -1477,8 +1504,8 @@ export function AttendancePage({ me }: { me: Me }) {
           width: 34px;
           height: 34px;
           border-radius: 50%;
-          background: #e2e8f0;
-          color: #334155;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
           font-size: 12.5px;
           font-weight: 700;
           display: flex;
@@ -1491,8 +1518,8 @@ export function AttendancePage({ me }: { me: Me }) {
           width: 44px;
           height: 44px;
           font-size: 15px;
-          background: #cbd5e1;
-          color: #1e293b;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
         }
 
         .emp-name-row {
@@ -1509,11 +1536,11 @@ export function AttendancePage({ me }: { me: Me }) {
         .emp-code-badge {
           font-family: var(--font-mono);
           font-size: 11px;
-          background: #f1f5f9;
-          color: #475569;
+          background: var(--surface-sunken);
+          color: var(--text-secondary);
           padding: 1px 5px;
           border-radius: 4px;
-          border: 1px solid #cbd5e1;
+          border: 1px solid var(--border-default);
         }
 
         .emp-sub {
@@ -1535,8 +1562,8 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .today-badge {
-          background: #dcfce7;
-          color: #15803d;
+          background: var(--status-approved-bg);
+          color: var(--status-approved-fg);
           font-size: 11px;
           font-weight: 700;
           padding: 1px 6px;
@@ -1554,19 +1581,19 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .source-pill.login-pill {
-          background: #ecfdf5;
-          color: #065f46;
-          border: 1px solid #a7f3d0;
+          background: var(--status-approved-bg);
+          color: var(--status-approved-fg);
+          border: 1px solid var(--status-approved-border);
         }
 
         .source-pill.import-pill {
-          background: #eff6ff;
-          color: #1e40af;
-          border: 1px solid #bfdbfe;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
+          border: 1px solid var(--accent-subtle-border);
         }
 
         .pulse-dot {
-          color: #10b981;
+          color: var(--status-approved-fg);
           animation: pulse 1.5s infinite;
         }
 
@@ -1630,7 +1657,7 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .icon-action-btn:hover {
-          background: var(--surface-subtle);
+          background: var(--surface-raised);
           color: var(--text-primary);
           border-color: var(--border-strong);
         }
@@ -1699,7 +1726,7 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .close-modal-btn:hover {
-          background: #f1f5f9;
+          background: var(--surface-raised);
           color: var(--text-primary);
         }
 
@@ -1717,7 +1744,7 @@ export function AttendancePage({ me }: { me: Me }) {
           display: flex;
           justify-content: flex-end;
           gap: 10px;
-          background: #fafafa;
+          background: var(--surface-raised);
         }
 
         /* Detail Meta Grid */
@@ -1728,8 +1755,8 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .meta-box {
-          background: #f8fafc;
-          border: 1px solid #e2e8f0;
+          background: var(--surface-raised);
+          border: 1px solid var(--border-subtle);
           border-radius: 8px;
           padding: 10px 12px;
           display: flex;
@@ -1783,8 +1810,8 @@ export function AttendancePage({ me }: { me: Me }) {
 
         .json-box {
           margin: 0;
-          background: #0f172a;
-          color: #f8fafc;
+          background: var(--text-primary);
+          color: var(--surface-canvas);
           padding: 10px 12px;
           border-radius: 8px;
           font-family: var(--font-mono);
@@ -1807,7 +1834,7 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .att-input {
-          border: 1.5px solid var(--border-default);
+          border: 1.5px solid var(--border-strong);
           border-radius: 8px;
           padding: 8px 12px;
           font-size: 13.5px;
@@ -1817,7 +1844,7 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .att-input:focus {
-          border-color: var(--brand-primary);
+          border-color: var(--accent-default);
         }
 
         .att-input.mono {
@@ -1826,7 +1853,7 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .att-textarea {
-          border: 1.5px solid var(--border-default);
+          border: 1.5px solid var(--border-strong);
           border-radius: 8px;
           padding: 8px 12px;
           font-size: 13px;
@@ -1837,7 +1864,7 @@ export function AttendancePage({ me }: { me: Me }) {
         }
 
         .att-textarea:focus {
-          border-color: var(--brand-primary);
+          border-color: var(--accent-default);
         }
 
         .att-textarea.mono {
@@ -1871,11 +1898,11 @@ export function AttendancePage({ me }: { me: Me }) {
 
         /* Upload Dropzone */
         .upload-dropzone {
-          border: 2px dashed #cbd5e1;
+          border: 2px dashed var(--border-strong);
           border-radius: 12px;
           padding: 20px;
           text-align: center;
-          background: #f8fafc;
+          background: var(--surface-raised);
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -1891,7 +1918,7 @@ export function AttendancePage({ me }: { me: Me }) {
           align-items: center;
           gap: 4px;
           font-size: 12.5px;
-          color: var(--brand-primary);
+          color: var(--accent-default);
           text-decoration: none;
           font-weight: 500;
         }
@@ -1905,7 +1932,7 @@ export function AttendancePage({ me }: { me: Me }) {
           border-radius: 8px;
           overflow: hidden;
           padding: 6px;
-          background: #f8fafc;
+          background: var(--surface-raised);
         }
 
         .mini-preview-table {

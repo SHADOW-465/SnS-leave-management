@@ -118,13 +118,12 @@ export function ApprovalRoutingPage({ me }: { me: Me }) {
 
   return (
     <div className="rm">
-      <header>
-        <h1>Reporting managers</h1>
-        <p className="muted">
+      <div className="page-bar">
+        <p className="page-bar-desc">
           Choose who approves each person’s leave. Old requests stay with the manager they were sent
           to; new requests go to the new manager from the date you choose.
         </p>
-      </header>
+      </div>
 
       <section className="card rm-flow" aria-label="How leave is routed">
         <p className="rm-flow-title">The approval hierarchy — leave always goes one level up</p>
@@ -243,7 +242,7 @@ export function ApprovalRoutingPage({ me }: { me: Me }) {
         .rm th { text-align:left; font-size:12px; color:var(--text-tertiary); font-weight:600; padding:6px 8px; white-space:nowrap; }
         .rm td { padding:10px 8px; border-top:1px solid #f3f3ef; vertical-align:top; font-size:13.5px; }
         .rm tr.on td { background:#f7f7ff; }
-        .rm .badge { display:inline-block; border-radius:999px; padding:1px 8px; font-size:11.5px; background:#f1f1ee; color:var(--text-secondary); margin-top:3px; }
+        .rm .badge { position:static; height:auto; min-width:0; font-weight:500; display:inline-block; border-radius:999px; padding:1px 8px; font-size:11.5px; background:#f1f1ee; color:var(--text-secondary); margin-top:3px; }
         .rm .badge.main { background:#ecfdf3; color:#05603a; }
         .rm .badge.warn { background:#fffaeb; color:#8a6116; }
         .rm .linkish { background:none; border:0; padding:0; color:#4f46e5; cursor:pointer; font:inherit; font-size:12.5px; }

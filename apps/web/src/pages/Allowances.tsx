@@ -95,13 +95,12 @@ export function AllowancesPage() {
 
   return (
     <div className="allow">
-      <header>
-        <h1>Leave allowances</h1>
-        <p className="muted">
+      <div className="page-bar">
+        <p className="page-bar-desc">
           How many days each person gets this leave year. Pick people, choose a leave type and a
           number of days. The yearly default for new starters is set in Leave configuration.
         </p>
-      </header>
+      </div>
 
       <section className="card allow-toolbar">
         <Select

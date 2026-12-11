@@ -17,7 +17,6 @@ const AllowancesPage = lazy(() =>
   import('./pages/Allowances.js').then((m) => ({ default: m.AllowancesPage })),
 );
 const UsersPage = lazy(() => import('./pages/Users.js').then((m) => ({ default: m.UsersPage })));
-const LoginsPage = lazy(() => import('./pages/Logins.js').then((m) => ({ default: m.LoginsPage })));
 const HomePage = lazy(() => import('./pages/Home.js').then((m) => ({ default: m.HomePage })));
 const ApplyPage = lazy(() => import('./pages/Apply.js').then((m) => ({ default: m.ApplyPage })));
 const QueuePage = lazy(() => import('./pages/Queue.js').then((m) => ({ default: m.QueuePage })));
@@ -164,16 +163,8 @@ function AppInner() {
               )
             }
           />
-          <Route
-            path="/admin/logins"
-            element={
-              can(me.data, 'user.account.create') ? (
-                <LoginsPage me={me.data} />
-              ) : (
-                <Navigate to="/" replace />
-              )
-            }
-          />
+          {/* Bulk sign-ins moved onto Users & access; old links still land there. */}
+          <Route path="/admin/logins" element={<Navigate to="/admin/users" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </PageBoundary>

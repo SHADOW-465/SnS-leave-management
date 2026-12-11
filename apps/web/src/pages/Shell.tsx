@@ -25,7 +25,6 @@ import {
   Monitor,
   History,
   UserRound,
-  UserPlus,
 } from 'lucide-react';
 import { Button } from '@sns/ui';
 import { api, can, type Me } from '../api.js';
@@ -134,9 +133,6 @@ function navFor(me: Me): NavItem[] {
         ? {}
         : { section: 'Administration' }),
     });
-  }
-  if (can(me, 'user.account.create')) {
-    items.push({ to: '/admin/logins', label: 'Logins', icon: UserPlus });
   }
   return items;
 }
@@ -330,8 +326,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     '/attendance': ['Attendance', 'Signals, not verdicts. A missing login is not an absence.'],
     '/admin/routing': ['Reporting managers', 'Who approves whose leave'],
     '/admin/devices': ['Browsers', 'Approve, revoke, and bind staff browsers'],
-    '/admin/users': ['Users & access', 'Sign-ins, roles and access'],
-    '/admin/logins': ['Logins', 'Create sign-ins for many people and export them to Excel'],
+    '/admin/users': ['Users & access', 'Everyone’s sign-in, roles and access in one place'],
     '/profile': ['My profile', 'Your employee record'],
     '/password': ['Change password', 'Choose a new password'],
   };

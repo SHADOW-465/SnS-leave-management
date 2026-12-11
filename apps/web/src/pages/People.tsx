@@ -1,7 +1,8 @@
 import { useState, useMemo, type FormEvent } from 'react';
 import { TempPasswordDialog } from './TempPasswordDialog.js';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, EmptyState, StatusPill, Select } from '@sns/ui';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { Button, EmptyState, ErrorState, Skeleton, StatusPill, Select } from '@sns/ui';
 import { api, can, type Me } from '../api.js';
 import { initials, formatDate } from '../format.js';
 import { EmployeeOverview } from './EmployeeOverview.js';
@@ -135,6 +136,8 @@ export function PeoplePage({ me }: { me: Me }) {
   const q = useQuery({
     queryKey: ['people', search],
     queryFn: () => api<EmployeeRecord[]>(`/api/v1/employees?search=${encodeURIComponent(search)}`),
+    // Typing in search keeps the list on screen instead of emptying it between letters.
+    placeholderData: keepPreviousData,
   });
 
   const deptsQuery = useQuery({
@@ -210,6 +213,15 @@ export function PeoplePage({ me }: { me: Me }) {
   const canUpdate = can(me, 'employee.update:company');
   const canArchive = can(me, 'employee.archive:company');
   const canManageOrg = can(me, 'org.structure.manage:company');
+  const canManageAccess = can(me, 'user.account.create');
+  const filtersOn =
+    Boolean(search) || deptFilter !== 'ALL' || teamFilter !== 'ALL' || statusFilter !== 'ALL';
+  function clearFilters() {
+    setSearch('');
+    setDeptFilter('ALL');
+    setTeamFilter('ALL');
+    setStatusFilter('ALL');
+  }
 
   return (
     <div className="page" style={{ maxWidth: 1280 }}>
@@ -297,6 +309,7 @@ export function PeoplePage({ me }: { me: Me }) {
             <div className="people-search-filters">
               <input
                 type="search"
+                aria-label="Search employees"
                 placeholder="Search name, email, code or role…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -348,37 +361,58 @@ export function PeoplePage({ me }: { me: Me }) {
               />
             </div>
 
-            {canCreate && (
-              <Button
-                variant="primary"
-                onClick={() => setCreateOpen(true)}
-                className="people-add-btn"
-              >
-                <UserPlus size={16} />
-                <span>Add Employee</span>
-              </Button>
-            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {canManageAccess ? (
+                <Link className="btn btn-secondary people-add-btn" to="/admin/users">
+                  <KeyRound size={16} aria-hidden />
+                  <span>Sign-ins &amp; access</span>
+                </Link>
+              ) : null}
+              {canCreate && (
+                <Button
+                  variant="primary"
+                  onClick={() => setCreateOpen(true)}
+                  className="people-add-btn"
+                >
+                  <UserPlus size={16} />
+                  <span>Add Employee</span>
+                </Button>
+              )}
+            </div>
           </div>
 
           {/* Employee Table */}
-          {filteredEmployees.length === 0 ? (
+          {q.isPending ? (
+            <Skeleton rows={6} />
+          ) : q.isError ? (
+            <ErrorState
+              title="Could not load employees"
+              body="Check that the Leave OS server is running, then try again."
+              onRetry={() => void q.refetch()}
+            />
+          ) : filteredEmployees.length === 0 ? (
             <div className="card" style={{ padding: '40px 24px', textAlign: 'center' }}>
               <EmptyState
-                title={
-                  search || deptFilter !== 'ALL' || statusFilter !== 'ALL'
-                    ? 'No matching employees'
-                    : 'No employees found'
-                }
+                title={filtersOn ? 'No matching employees' : 'No employees yet'}
                 body={
-                  search || deptFilter !== 'ALL' || statusFilter !== 'ALL'
-                    ? 'Try clearing filters or adjusting your search term.'
-                    : 'Get started by adding your first employee.'
+                  filtersOn
+                    ? 'Nobody matches this search and these filters.'
+                    : 'Add your first employee to start tracking leave.'
+                }
+                action={
+                  filtersOn ? (
+                    <Button onClick={clearFilters}>Clear search and filters</Button>
+                  ) : canCreate ? (
+                    <Button variant="primary" onClick={() => setCreateOpen(true)}>
+                      Add Employee
+                    </Button>
+                  ) : undefined
                 }
               />
             </div>
           ) : (
             <div className="card card-flush people-table-wrap">
-              <table className="people-table">
+              <table className="people-table stack-mobile">
                 <thead>
                   <tr>
                     <th>Employee</th>
@@ -413,37 +447,42 @@ export function PeoplePage({ me }: { me: Me }) {
                               >
                                 {emp.first_name} {emp.last_name}
                               </button>
-                              <span className="emp-email">{emp.work_email}</span>
+                              <span className="emp-email">{emp.work_email || 'Email not set'}</span>
                             </div>
                           </div>
                         </td>
-                        <td>
-                          <span className="emp-code">{emp.employee_code}</span>
+                        <td data-label="Code">
+                          <span className="emp-code">{emp.employee_code || 'Not assigned'}</span>
                         </td>
-                        <td>
+                        <td data-label="Department & team">
                           <div className="emp-dept">{emp.department_name}</div>
                           {emp.team_name && <div className="emp-team-tag">{emp.team_name}</div>}
                         </td>
-                        <td>
+                        <td data-label="Designation">
                           <span className="emp-job">{emp.job_title_name}</span>
                         </td>
-                        <td>
+                        <td data-label="Reporting manager">
                           <span className="emp-mgr">{emp.manager_name ?? '—'}</span>
                         </td>
-                        <td>
+                        <td data-label="Joined">
                           <span className="emp-date">{formatDate(emp.joined_on)}</span>
                         </td>
-                        <td>
+                        <td data-label="Status">
                           <StatusPill status={emp.status} />
                         </td>
                         {(canUpdate || canArchive) && (
-                          <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                          <td
+                            className="cell-actions"
+                            style={{ textAlign: 'right' }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <div className="emp-actions-wrap">
                               {canUpdate && (
                                 <button
                                   type="button"
                                   className="icon-action-btn"
                                   title="Edit profile"
+                                  aria-label={`Edit profile for ${emp.first_name} ${emp.last_name}`}
                                   onClick={() => setEditingEmp(emp)}
                                 >
                                   <Edit3 size={15} />
@@ -455,6 +494,7 @@ export function PeoplePage({ me }: { me: Me }) {
                                   type="button"
                                   className="icon-action-btn"
                                   title="Reset password"
+                                  aria-label={`Reset password for ${emp.first_name} ${emp.last_name}`}
                                   onClick={() => setResettingEmp(emp)}
                                 >
                                   <KeyRound size={15} />
@@ -466,6 +506,7 @@ export function PeoplePage({ me }: { me: Me }) {
                                   type="button"
                                   className="icon-action-btn btn-reactivate"
                                   title="Reactivate employee"
+                                  aria-label={`Reactivate employee for ${emp.first_name} ${emp.last_name}`}
                                   onClick={() => setReactivatingEmp(emp)}
                                 >
                                   <RotateCcw size={15} />
@@ -477,6 +518,7 @@ export function PeoplePage({ me }: { me: Me }) {
                                   type="button"
                                   className="icon-action-btn btn-danger"
                                   title="Deactivate / Remove employee"
+                                  aria-label={`Deactivate / Remove employee for ${emp.first_name} ${emp.last_name}`}
                                   onClick={() => setDeactivatingEmp(emp)}
                                 >
                                   <UserX size={15} />
@@ -985,7 +1027,7 @@ export function PeoplePage({ me }: { me: Me }) {
           align-items: center;
           gap: 8px;
           margin-bottom: 20px;
-          border-bottom: 1px solid var(--border, #e2e8f0);
+          border-bottom: 1px solid var(--border-subtle);
           padding-bottom: 12px;
         }
         .org-tab-btn {
@@ -998,17 +1040,17 @@ export function PeoplePage({ me }: { me: Me }) {
           background: transparent;
           font-size: 14px;
           font-weight: 500;
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
           cursor: pointer;
           transition: all 0.15s ease;
         }
         .org-tab-btn:hover {
-          background: var(--bg-hover, #f1f5f9);
-          color: var(--fg, #0f172a);
+          background: var(--surface-raised);
+          color: var(--text-primary);
         }
         .org-tab-btn.active {
-          background: var(--bg-active, #e0e7ff);
-          color: #4338ca;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
           font-weight: 600;
         }
         .org-tab-badge {
@@ -1020,8 +1062,8 @@ export function PeoplePage({ me }: { me: Me }) {
           color: inherit;
         }
         .org-tab-btn.active .org-tab-badge {
-          background: #c7d2fe;
-          color: #3730a3;
+          background: var(--accent-subtle-border);
+          color: var(--accent-subtle-fg);
         }
 
         .people-kpi-grid {
@@ -1031,14 +1073,14 @@ export function PeoplePage({ me }: { me: Me }) {
           margin-bottom: 20px;
         }
         .people-kpi-card {
-          background: var(--card-bg, #ffffff);
-          border: 1px solid var(--border, #e2e8f0);
+          background: var(--surface-default);
+          border: 1px solid var(--border-subtle);
           border-radius: 12px;
           padding: 16px;
           display: flex;
           align-items: center;
           gap: 14px;
-          box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+          box-shadow: var(--shadow-sm);
         }
         .people-kpi-icon {
           width: 42px;
@@ -1052,13 +1094,13 @@ export function PeoplePage({ me }: { me: Me }) {
         .people-kpi-label {
           display: block;
           font-size: 12px;
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
           font-weight: 500;
         }
         .people-kpi-val {
           font-size: 20px;
           font-weight: 700;
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
         }
 
         .people-toolbar {
@@ -1082,28 +1124,28 @@ export function PeoplePage({ me }: { me: Me }) {
           max-width: 380px;
           padding: 8px 12px;
           border-radius: 8px;
-          border: 1px solid var(--border, #cbd5e1);
-          background: var(--input-bg, #ffffff);
-          color: var(--fg, #0f172a);
+          border: 1px solid var(--border-default);
+          background: var(--surface-default);
+          color: var(--text-primary);
           font-size: 13.5px;
           outline: none;
         }
         .people-search-input:focus {
-          border-color: #6366f1;
-          box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+          border-color: var(--accent-default);
+          box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.16);
         }
         .people-select-filter {
           appearance: none !important;
           -webkit-appearance: none !important;
           padding: 8px 32px 8px 12px;
           border-radius: 8px;
-          border: 1px solid var(--border, #cbd5e1);
-          background-color: var(--input-bg, #ffffff);
+          border: 1px solid var(--border-default);
+          background-color: var(--surface-default);
           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
           background-repeat: no-repeat !important;
           background-position: right 10px center !important;
           background-size: 14px 14px !important;
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
           font-size: 13.5px;
           cursor: pointer;
         }
@@ -1118,8 +1160,8 @@ export function PeoplePage({ me }: { me: Me }) {
         .people-table-wrap {
           overflow-x: auto;
           border-radius: 12px;
-          border: 1px solid var(--border, #e2e8f0);
-          background: var(--card-bg, #ffffff);
+          border: 1px solid var(--border-subtle);
+          background: var(--surface-default);
         }
         .people-table {
           width: 100%;
@@ -1129,24 +1171,24 @@ export function PeoplePage({ me }: { me: Me }) {
         }
         .people-table th {
           padding: 12px 16px;
-          background: var(--table-th-bg, #f8fafc);
-          border-bottom: 1px solid var(--border, #e2e8f0);
+          background: var(--surface-raised);
+          border-bottom: 1px solid var(--border-subtle);
           font-weight: 600;
           font-size: 12px;
           text-transform: uppercase;
           letter-spacing: 0.04em;
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
         }
         .people-table td {
           padding: 12px 16px;
-          border-bottom: 1px solid var(--border-subtle, #f1f5f9);
+          border-bottom: 1px solid var(--border-subtle);
           vertical-align: middle;
         }
         .people-table tr:last-child td {
           border-bottom: none;
         }
         .people-table tr:hover td {
-          background: var(--table-hover, #f8fafc);
+          background: var(--surface-raised);
         }
         .row-exited td {
           opacity: 0.65;
@@ -1161,8 +1203,8 @@ export function PeoplePage({ me }: { me: Me }) {
           width: 34px;
           height: 34px;
           border-radius: 50%;
-          background: #e0e7ff;
-          color: #4338ca;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
           font-weight: 600;
           font-size: 12.5px;
           display: flex;
@@ -1178,7 +1220,7 @@ export function PeoplePage({ me }: { me: Me }) {
         .emp-name {
           font: inherit;
           font-weight: 600;
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
           background: none;
           border: 0;
           padding: 0;
@@ -1188,34 +1230,34 @@ export function PeoplePage({ me }: { me: Me }) {
         .emp-name:hover { text-decoration: underline; }
         .emp-email {
           font-size: 12px;
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
         }
         .emp-code {
-          font-family: monospace;
+          font-family: var(--font-mono);
           font-size: 12px;
           padding: 2px 6px;
-          background: var(--code-bg, #f1f5f9);
+          background: var(--surface-sunken);
           border-radius: 4px;
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
         }
         .emp-dept {
           font-weight: 500;
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
         }
         .emp-team-tag {
           font-size: 11.5px;
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
         }
         .emp-job {
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
         }
         .emp-mgr {
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
           font-size: 13px;
         }
         .emp-date {
           font-size: 12.5px;
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
         }
 
         .emp-actions-wrap {
@@ -1227,9 +1269,9 @@ export function PeoplePage({ me }: { me: Me }) {
           width: 30px;
           height: 30px;
           border-radius: 6px;
-          border: 1px solid var(--border, #cbd5e1);
-          background: var(--card-bg, #ffffff);
-          color: var(--muted, #475569);
+          border: 1px solid var(--border-default);
+          background: var(--surface-default);
+          color: var(--text-secondary);
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -1237,19 +1279,19 @@ export function PeoplePage({ me }: { me: Me }) {
           transition: all 0.15s ease;
         }
         .icon-action-btn:hover {
-          background: var(--bg-hover, #f8fafc);
-          color: var(--fg, #0f172a);
-          border-color: #94a3b8;
+          background: var(--surface-raised);
+          color: var(--text-primary);
+          border-color: var(--border-strong);
         }
         .icon-action-btn.btn-danger:hover {
-          background: #fef2f2;
-          color: #dc2626;
-          border-color: #fca5a5;
+          background: var(--status-rejected-bg);
+          color: var(--status-rejected-fg);
+          border-color: var(--status-rejected-border);
         }
         .icon-action-btn.btn-reactivate:hover {
-          background: #f0fdf4;
-          color: #16a34a;
-          border-color: #86efac;
+          background: var(--status-approved-bg);
+          color: var(--status-approved-fg);
+          border-color: var(--status-approved-border);
         }
 
         /* Department & Team Grid */
@@ -1261,9 +1303,9 @@ export function PeoplePage({ me }: { me: Me }) {
         .dept-card {
           padding: 20px;
           border-radius: 12px;
-          border: 1px solid var(--border, #e2e8f0);
-          background: var(--card-bg, #ffffff);
-          box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+          border: 1px solid var(--border-subtle);
+          background: var(--surface-default);
+          box-shadow: var(--shadow-sm);
           display: flex;
           flex-direction: column;
           justify-content: space-between;
@@ -1282,20 +1324,20 @@ export function PeoplePage({ me }: { me: Me }) {
           font-size: 11px;
           font-weight: 700;
           letter-spacing: 0.04em;
-          background: #e0e7ff;
-          color: #4338ca;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
         }
         .dept-card-dept-tag {
           display: inline-block;
           font-size: 12px;
           font-weight: 600;
-          color: #6366f1;
+          color: var(--accent-default);
         }
         .dept-card-name {
           margin: 6px 0 0;
           font-size: 16px;
           font-weight: 600;
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
         }
         .dept-card-body {
           display: flex;
@@ -1308,11 +1350,11 @@ export function PeoplePage({ me }: { me: Me }) {
         .dept-meta-label {
           display: block;
           font-size: 11.5px;
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
           margin-bottom: 2px;
         }
         .dept-meta-val {
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
           font-weight: 500;
         }
         .dept-stats-row {
@@ -1321,10 +1363,10 @@ export function PeoplePage({ me }: { me: Me }) {
           gap: 10px;
           margin-top: 6px;
           padding-top: 12px;
-          border-top: 1px solid var(--border-subtle, #f1f5f9);
+          border-top: 1px solid var(--border-subtle);
         }
         .dept-stat-box {
-          background: var(--bg-subtle, #f8fafc);
+          background: var(--surface-raised);
           border-radius: 8px;
           padding: 8px 12px;
           text-align: center;
@@ -1334,17 +1376,17 @@ export function PeoplePage({ me }: { me: Me }) {
           display: block;
           font-size: 16px;
           font-weight: 700;
-          color: var(--fg, #0f172a);
+          color: var(--text-primary);
         }
         .dept-stat-lbl {
           font-size: 11px;
-          color: var(--muted, #64748b);
+          color: var(--text-secondary);
         }
         .dept-stat-action-btn {
           padding: 8px 14px;
           border-radius: 8px;
-          background: #e0e7ff;
-          color: #4338ca;
+          background: var(--accent-subtle-bg);
+          color: var(--accent-subtle-fg);
           border: none;
           font-size: 12.5px;
           font-weight: 600;
@@ -1352,72 +1394,9 @@ export function PeoplePage({ me }: { me: Me }) {
           transition: all 0.15s ease;
         }
         .dept-stat-action-btn:hover {
-          background: #c7d2fe;
+          background: var(--accent-subtle-border);
         }
 
-        /* Modal Styles */
-        .modal-overlay {
-          position: fixed;
-          inset: 0;
-          background: rgba(15, 23, 42, 0.45);
-          backdrop-filter: blur(4px);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 20px;
-          z-index: 9999;
-          animation: fadeIn 0.15s ease-out;
-        }
-        .curved-modal {
-          background: var(--card-bg, #ffffff);
-          border-radius: 22px;
-          box-shadow: 0 28px 60px -12px rgba(15, 23, 42, 0.25), 0 8px 20px -4px rgba(15, 23, 42, 0.08);
-          width: 100%;
-          max-width: 780px;
-          max-height: 90vh;
-          overflow-y: auto;
-          border: 1px solid var(--border, #e2e8f0);
-          animation: scaleUp 0.15s ease-out;
-        }
-        .modal-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          padding: 18px 24px;
-          border-bottom: 1px solid var(--border, #e2e8f0);
-        }
-        .modal-title {
-          font-size: 17px;
-          font-weight: 600;
-          color: var(--fg, #0f172a);
-          margin: 0;
-        }
-        .modal-close-btn {
-          background: transparent;
-          border: none;
-          color: var(--muted, #94a3b8);
-          cursor: pointer;
-          padding: 4px;
-          border-radius: 6px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .modal-close-btn:hover {
-          background: var(--bg-hover, #f1f5f9);
-          color: var(--fg, #0f172a);
-        }
-        .modal-body {
-          padding: 20px 24px;
-        }
-        .modal-footer {
-          padding: 16px 24px;
-          border-top: 1px solid var(--border, #e2e8f0);
-          display: flex;
-          align-items: center;
-          justify-content: flex-end;
-          gap: 10px;
-        }
         .form-grid-2 {
           display: grid;
           grid-template-columns: 1fr 1fr;
@@ -1430,16 +1409,16 @@ export function PeoplePage({ me }: { me: Me }) {
           display: block;
           font-size: 12.5px;
           font-weight: 600;
-          color: var(--fg, #334155);
+          color: var(--text-primary);
           margin-bottom: 5px;
         }
         .form-input {
           width: 100%;
           padding: 8px 12px;
           border-radius: 8px;
-          border: 1px solid var(--border, #cbd5e1);
-          background: var(--input-bg, #ffffff);
-          color: var(--fg, #0f172a);
+          border: 1px solid var(--border-default);
+          background: var(--surface-default);
+          color: var(--text-primary);
           font-size: 13.5px;
           box-sizing: border-box;
           outline: none;
@@ -1447,7 +1426,7 @@ export function PeoplePage({ me }: { me: Me }) {
         select.form-input {
           appearance: none !important;
           -webkit-appearance: none !important;
-          background-color: var(--input-bg, #ffffff);
+          background-color: var(--surface-default);
           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
           background-repeat: no-repeat !important;
           background-position: right 10px center !important;
@@ -1456,31 +1435,22 @@ export function PeoplePage({ me }: { me: Me }) {
           cursor: pointer;
         }
         select.form-input option {
-          background: #ffffff;
-          color: #0f172a;
+          background: var(--surface-default);
+          color: var(--text-primary);
           padding: 8px 12px;
         }
         .form-input:focus {
-          border-color: #6366f1;
-          box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+          border-color: var(--accent-default);
+          box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.16);
         }
         .form-error {
           padding: 10px 14px;
-          background: #fef2f2;
-          border: 1px solid #fecaca;
-          color: #b91c1c;
+          background: var(--status-rejected-bg);
+          border: 1px solid var(--status-rejected-border);
+          color: var(--status-rejected-fg);
           border-radius: 8px;
           font-size: 13px;
           margin-bottom: 14px;
-        }
-
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        @keyframes scaleUp {
-          from { transform: scale(0.96); opacity: 0; }
-          to { transform: scale(1); opacity: 1; }
         }
       `}</style>
     </div>
@@ -1509,6 +1479,13 @@ function CreateEmployeeModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedDeptId, setSelectedDeptId] = useState<string>(org.departments[0]?.id ?? '');
+  // New joiners get the next employee ID by default; the field stays editable.
+  const nextCode = useQuery({
+    queryKey: ['next-employee-code'],
+    queryFn: () => api<{ code: string }>('/api/v1/admin/next-employee-code'),
+    gcTime: 0,
+    retry: false,
+  });
 
   const availableTeams = useMemo(() => {
     if (!org.teams) return [];
@@ -1543,7 +1520,7 @@ function CreateEmployeeModal({
           employeeCode,
           firstName,
           lastName,
-          workEmail,
+          workEmail: workEmail || undefined,
           joinedOn,
           probationEndOn,
           locationId,
@@ -1606,20 +1583,21 @@ function CreateEmployeeModal({
               <div className="form-group">
                 <label className="form-label">Employee Code *</label>
                 <input
+                  key={nextCode.data?.code ?? 'pending'}
                   name="employeeCode"
                   required
                   className="form-input"
-                  placeholder="e.g. EMP-105"
+                  defaultValue={nextCode.data?.code ?? ''}
+                  placeholder="e.g. SnS203"
                 />
               </div>
               <div className="form-group">
-                <label className="form-label">Work Email *</label>
+                <label className="form-label">Work Email</label>
                 <input
                   name="workEmail"
                   type="email"
-                  required
                   className="form-input"
-                  placeholder="firstname@company.com"
+                  placeholder="Leave empty if they have none"
                 />
               </div>
             </div>
@@ -1809,10 +1787,10 @@ function EditEmployeeModal({
       await api(`/api/v1/employees/${emp.id}`, {
         method: 'PATCH',
         body: JSON.stringify({
-          employeeCode,
+          employeeCode: employeeCode || undefined,
           firstName,
           lastName,
-          workEmail,
+          workEmail: workEmail || undefined,
           joinedOn,
           probationEndOn,
           locationId,
@@ -1877,21 +1855,21 @@ function EditEmployeeModal({
 
             <div className="form-grid-2">
               <div className="form-group">
-                <label className="form-label">Employee Code *</label>
+                <label className="form-label">Employee Code</label>
                 <input
                   name="employeeCode"
-                  required
                   defaultValue={emp.employee_code}
+                  placeholder="Not assigned yet"
                   className="form-input"
                 />
               </div>
               <div className="form-group">
-                <label className="form-label">Work Email *</label>
+                <label className="form-label">Work Email</label>
                 <input
                   name="workEmail"
                   type="email"
-                  required
                   defaultValue={emp.work_email}
+                  placeholder="Email not set"
                   className="form-input"
                 />
               </div>

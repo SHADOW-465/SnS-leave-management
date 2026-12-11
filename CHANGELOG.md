@@ -3,9 +3,13 @@
 ## Unreleased
 
 ### Changed
+
+- **Users & access lists everyone, with or without a sign-in.** One table shows each person's employee ID, username, roles, login status (No login / Active, must change password / Active / Disabled / Left) and last sign-in, with search, status and department filters. Edit opens a window for any person, including people without a login, and can create their login. Tick people (or "Select all without login") to create logins with one temporary password (default `Simonandsons123`, editable, must be changed at first sign-in), reset passwords, or export to Excel. After a create or reset, a window lists the temporary passwords once with an Export button. People without an employee ID are flagged with a link to assign the next IDs in sequence. The separate Logins page is gone; `/admin/logins` now opens Users & access.
+- **"Needs your attention" window.** The dashboard and Users & access open with a short list of what needs doing (requests waiting, people without an ID or a login), each with a button that goes straight there. Shown once per browser session.
 - **Hosted is production-only.** On Vercel, or whenever a Postgres URL is configured, Leave OS now runs as production: no demo accounts, no shared sample password, no first-run sample seed, whatever `LEAVEOS_ENV`, `LEAVEOS_DEMO_ACCOUNTS` or `LEAVEOS_SEED_DEMO` are set to. The sign-in page's "Demo accounts" panel moved to `DemoAccounts.tsx` and exists only in local development builds. The forced-password-change screen no longer mentions a demo password.
 
 ### Added
+
 - **Schema upgrade and inspect scripts for the hosted database.** `03_schema_upgrade.sql` applies the migrations a Supabase database built by an older deploy lacks and records them in `schema_migration`; `99_inspect_live_schema.sql` is a read-only look at the schemas, tables and migrations. `00`, `01` and `02` now report or skip missing tables and columns instead of failing with `42P01`. `scripts/generate-production-sql.ts --from-existing` regenerates the set and keeps the administrator's one-time password. `migrate` now exports `MIGRATIONS` and `migrationSql`; the Vercel bundler's inline-SQL step fails the build if it cannot find the migration read.
 - **Production data load scripts.** `scripts/generate-production-sql.ts` writes three Postgres scripts for the Supabase SQL editor (preview counts, delete sample data, load a roster by employee code) and a one-time administrator password file, all outside the repository. See `docs/PRODUCTION-DATA-LOAD.md`.
 - **Hosted setup token.** On Vercel or Postgres, creating the first administrator requires `SETUP_TOKEN` (compared with a fixed-length hash). If the token is not set, setup answers `403 SETUP_TOKEN_NOT_CONFIGURED`. A wrong token answers `403 SETUP_TOKEN_REQUIRED`. The first-run page shows the token field only when setup status says it is required. Sample people cannot be loaded on a hosted installation. The office SQLite build is unchanged: first run stays on the host computer and does not ask for a token.
@@ -16,6 +20,7 @@
 - **Administrator recovery on the host PC.** The host panel has an Administrator recovery section. It resets any administrator account to a new random temporary password, shown once on a no-store page, lifts the lockout, re-enables the account, signs it out everywhere, and records `host.admin.recovered`. It is reachable only from the host computer (the panel refuses any other address) and needs the panel token. There is deliberately no command-line script: only the server process opens the database.
 
 ### Changed
+
 - **Password reset.** An administrator or HR reset now also lifts the account lockout, and only an administrator can reset an administrator.
 - **Service recovery.** Setup now also sets the Windows service to start automatically and to restart after 5 s, 15 s and 60 s on failure (a non-zero exit counts), then reads both settings back with `sc qc` and `sc qfailure` and fails setup if either is missing. Not run on a real Windows install yet (DW-16).
 - **Scheduled backups.** Retention is now a count (keep the newest N backup files, default 14) instead of days. The host panel shows the time of the last backup, the backup folder, and a form to set it (a USB drive or network share path), the on/off switch and the count. A scheduled backup that cannot write to the folder is recorded as failed and shown on the panel instead of disappearing. Restore from the configured folder is covered by a test that reopens the database.
@@ -24,6 +29,7 @@
 - **Loss of pay beyond the quota.** A request past the balance is never refused for insufficient balance: the days the balance covers are paid, the rest are loss of pay. One shared function, `splitLeaveDays` in `@sns/contracts`, does the split for both the server and the Apply page, so the numbers shown are the numbers stored. Apply shows remaining balance, paid days and loss-of-pay days before submit. Paid and LOP days also show on the dashboard request list, the approver queue and request detail, the leave transactions register, the monthly payroll, annual and executive reports, and the xlsx, pdf and csv exports. The "Shortfall is loss of pay" switch is gone; it is always on.
 
 ### Fixed
+
 - **Demo passwords are not listed on a hosted installation.** `GET /api/v1/setup/demo-accounts` is empty unless the process is local development or test and the database is SQLite. Production, Vercel, and Postgres return no accounts and no password.
 - **Role changes.** An administrator can set any role (employee, manager, HR, payroll, auditor, administrator, managing director) from Users & access. HR cannot grant administrator or managing director. The last active administrator cannot be demoted or deactivated. Each change writes `user.roles.changed`.
 - **Firewall rules are for Private and Domain networks only.** The installer no longer opens the Leave OS ports on a Public network. If the office network is classed Public, set it to Private in Windows. Not run on a real install.
@@ -54,11 +60,13 @@
 - **Setup page QR code.** It encodes the office LAN address the host panel shows (`http://sns-leave`), not the request host such as localhost.
 
 ### Removed
+
 - **Email notifications.** The mail settings and preview on Leave configuration, the sending job, the `nodemailer` dependency, the `LEAVEOS_PUBLIC_URL` setting (it only built mail links) and the office public-URL derivation are gone. In-app notifications are the only channel: a submitted request notifies the approver (the reporting manager, or the fallback approver), and an approval or rejection notifies the employee.
 
 ## 0.3.0 — 2026-10-16
 
 ### Added
+
 - **Browser binding.** A signed httpOnly cookie identifies the browser. The first sign-in creates a pending device; an administrator approves, revokes, or rebinds it under Browsers. A different person on a bound browser, or a person who already has one, is blocked, audited, and reported to administrators. An optional LAN-address check, and the on/off switches, are in those settings. The `X-Workstation-Id` header is no longer consulted.
 - **Windows installer.** `node scripts/build-installer.mjs` builds the web app, bundles the server with a portable Node runtime, and compiles `installer/leaveos.iss` into `dist\installer\LeaveOS-Setup.exe` when Inno Setup (`iscc`) is installed. The setup program asks nothing: Next, then Finish. It installs the bundled Node runtime and the app, registers and starts the Windows service, opens TCP 8443, writes the local certificate and trusts it on this computer, creates `%PROGRAMDATA%\SimonAndSons\LeaveOS\backups`, and sets plugged-in sleep and hibernate to never. Finish opens `https://127.0.0.1:8443/host`. Uninstall stops and removes the service, the firewall rule, and the shortcut, restores the power timeouts, and keeps the data and backups unless the person uninstalling chooses to delete them. The setup program is unsigned (DW-14). See `docs/INSTALLER.md`.
 - **Host control panel.** `http://127.0.0.1:<port>/host` is served only to this computer. It shows status, the staff links with QR codes, start/stop/restart of the Windows service, backup now, restore on the next start, and browsers waiting for approval. A request from any other address is refused. On the installed host the shortcut uses HTTPS.
@@ -69,10 +77,12 @@
 - **Host stays awake, and the panel shows health.** Setup sets plugged-in sleep and hibernate to never. It does not change the computer where the setup program is only built. The host panel shows database integrity, backup age, certificate expiry, and free disk. The same check is stored every few minutes. `/healthz` stays a plain liveness check.
 
 ### Changed
+
 - **Hosted preview is frozen.** A Vercel deploy no longer loads or resets the Navalur demo. `pnpm db:reset:navalur` still does, when someone runs it.
 - **Architecture.** `docs/ARCHITECTURE.md` describes the office install: a Windows service, staff browsers, HTTPS, browser binding, the host panel, the installer, and the daily database copy.
 
 ### Fixed
+
 - **Windows service.** Setup registers Leave OS with WinSW (`LeaveOS-service.exe`) instead of `node.exe`. Windows no longer times out with error 1053, because the wrapper speaks to the Service Control Manager. The service id is `LeaveOS`, it starts automatically, restarts after a failure, and logs under `%PROGRAMDATA%\SimonAndSons\LeaveOS\logs`. Uninstall stops and removes it with the same wrapper.
 - **Setup stops when a step fails.** Certificate preparation, `certutil`, and the other post-install steps are checked. A non-zero exit, or a missing `ca.pem`, names the step, points at `%PROGRAMDATA%\SimonAndSons\LeaveOS\logs\install.log`, and makes setup exit with code 1. Uninstall removes `power-previous.json` and the program folder. The database, backups, certificates, and logs under ProgramData stay unless the uninstall question is answered Yes.
 - **Setup port.** If port 80 is already in use, the staff setup page listens on 8080 and logs that address. The host panel, its QR codes, the setup page, and `/api/v1/host/status` use it (`http://sns-leave:8080`, and the same port on the `.local` name and the LAN address). When port 80 opens, those links stay `http://sns-leave`. The desktop shortcut still opens `https://127.0.0.1:8443/host`.
@@ -82,6 +92,7 @@
 ## 0.2.4 — 2026-09-26
 
 ### Added
+
 - **Simon & Sons Navalur Chennai Dataset & SQL Reset Script**: Complete dataset tailoring for Simon & Sons Navalur ITES and digital publishing operations with 5 departments (Digital Publishing & Composition, ITES & Data Operations, Quality Assurance & Editorial, Content Technology & Tools, Human Resources & Administration) and 5 teams (e-Publishing & Conversion, Data Processing & Annotation, Quality Control & Pre-Media, Workflow & Automation, HR Operations & Support), each having exactly 10 members (50 staff + 1 IT Administrator).
 - **Executive & Key Roles**: Vijay Antony (IT Administrator), Anjusha R (HR Manager), Suresh Kumar (Publishing Operations Manager), and Rajesh Menon (Managing Director).
 - **Real-Life Scenario & Edge Case Fixtures**: Script `scripts/reset-simon-and-sons-navalur.sql` generates 14 edge cases covering weekend skipping, Chennai/Tamil Nadu public holiday skipping (Gandhi Jayanti, Pongal, etc.), AM/PM half-days, rejection notes, HR to MD routing, manager to HR routing, post-approval cancellations with balance restoration, probationary employee constraints, and an Annual Leave request whose uncovered days are loss of pay. Loss of pay is not a leave type.
@@ -92,17 +103,20 @@
 ## 0.2.3 — 2026-09-24
 
 ### Added
+
 - Departments have **Add employees**, the same way teams do. Team lead is a separate control from adding people to the team.
 - Attendance records **entry** as the first sign-in of the day and **logout** as the last sign-out of the day.
 - The dashboard **Who is out** list tells higher-ups who is away, who approved it (reporting manager or team lead), and a tag for **earned leave** or **loss of pay**. They still decide requests in the queue.
 - Users & access has **username**, **email** and **password** when adding a sign-in. New accounts start with the office demo password. People sign in with username, email or employee ID, and change their password from Profile. Password hashes are never listed; only the signed-in person can set their own password. Hosted Postgres enables RLS on password history.
 
 ### Fixed
+
 - The reports employee table **Earned** column is Annual Leave credited this year. It no longer adds casual, sick, and other leftover types on top of the 2 days a month (which is why some people showed 60+ days).
 
 ## 0.2.2 — 2026-09-23
 
 ### Changed
+
 - **Earned leave only.** Casual and sick leave are not part of the schedule. Confirmed staff earn 1.5 days a month until they complete 3 years, then 2 days a month. An experienced hire on probation earns 1 day a month; a fresher earns none. These rates are on Leave rules and can be changed there.
 - **Loss of pay** is the part of a request that earned leave does not cover. It is shown on the apply summary, on the employee dashboard, in the month-by-month summary, and in the monthly payroll report. The employee is notified when they apply and again when it is approved. It is not deducted from the earned balance.
 - **Permission** is 2 hours a month, taken as 1 hour or 2 hours, from the employee dashboard. The approver and the employee are notified. The monthly report includes the hours taken.
@@ -115,10 +129,12 @@
 ## 0.2.1 — 2026-09-22
 
 ### Added
+
 - **Users & access** is for HR and administrators. Add account creates the employee and a sign-in together, with a role (Employee, Manager, HR, Payroll, Auditor; Administrator only if you are an administrator). Edit changes the name, work email, employee ID and roles. Remove marks them as left and turns the sign-in off; the leave history stays, and Restore brings them back. A temporary disable still exists for a sign-in that should stop without the person leaving.
 - New **Managing Director** role (migration `0008`): approves HR's leave and sees leave across the company, without administration rights.
 
 ### Changed
+
 - **Reporting managers** shows each person’s designation under their name in the manager dropdown and in the “Leave goes to today” column.
 - **ADMIN / MD → HR → Manager → Team lead → Employee**, enforced. Leave always goes one level up: team members to their team lead, team leads to their manager (department head), managers to HR, and HR only to the Managing Director or an administrator. HR's leave is never routed to — or shown for approval to — a manager, and HR can no longer approve another HR person's or the MD's leave by override.
 - A reporting manager can only be someone one level up; the Reporting managers page offers only those people and explains the hierarchy. An existing assignment that breaks it is ignored for routing and flagged.
@@ -131,11 +147,12 @@ Everything the Leave Tracker functional framework asks for, a realistic sample o
 and a round of fixes found by walking through every screen.
 
 ### Added
+
 - **Leave types** screen (Administration → Leave types): add a type from a template (Annual, Casual, Sick, Earned, Loss of Pay) or from scratch, rename it, mark it paid or unpaid, archive and restore it. A new type opens everyone's balance at once; archiving is refused while requests of that type are waiting, and never removes history. Archived types disappear from applying, balances, allowances and accrual.
 - **Defaults follow the framework**: a fresh install has one leave type, Annual Leave — 2 days credited monthly (24 a year), carry forward, weekends and holidays not counted, joining month pro-rated. Casual, sick, earned and unpaid leave are optional templates. Existing installations keep their types.
-- **Reporting managers** (was "Approval routing"): the reporting manager assigned to each person is who approves their leave (§6, §9). Change one person or many at once, from a chosen date; every change is kept with its dates (`employment_history`) and shown under *History*. Old requests stay with the manager they were sent to (§18D). Without a manager — or while they are away — leave goes to the team lead, then the department head, then HR. The page explains that order in a simple diagram and only warns when someone is actually affected. Administrator overrides were folded into reporting managers (migration `0006`).
+- **Reporting managers** (was "Approval routing"): the reporting manager assigned to each person is who approves their leave (§6, §9). Change one person or many at once, from a chosen date; every change is kept with its dates (`employment_history`) and shown under _History_. Old requests stay with the manager they were sent to (§18D). Without a manager — or while they are away — leave goes to the team lead, then the department head, then HR. The page explains that order in a simple diagram and only warns when someone is actually affected. Administrator overrides were folded into reporting managers (migration `0006`).
 - **Leave configuration** (§10): monthly credit per leave type ("2 days a month = 24 a year"); a different monthly rate per staff category (e.g. Management 2.5) and during probation; what someone earns in the month they join — full, pro-rated or nothing (§18C); maximum balance; whether weekends and government holidays are counted (§5); the company working week, with upcoming leave recounted when it changes. Staff categories can be added from the same page.
-- **Leave transactions** (§13, §14): every credit, approval, cancellation and adjustment with the balance after it, a summary (opening, earned, manual credit, manual deduction, used, closing, pending), and a manual credit/deduction form with a required reason. Employees see their own as *Leave history*.
+- **Leave transactions** (§13, §14): every credit, approval, cancellation and adjustment with the balance after it, a summary (opening, earned, manual credit, manual deduction, used, closing, pending), and a manual credit/deduction form with a required reason. Employees see their own as _Leave history_.
 - **Annual leave report** (§19): per person for a leave year and type — opening, earned, adjusted, days used in each month (leave across two months is split), pending, closing — with Excel and CSV export.
 - **Payroll PDF**: the monthly payroll sheet is now in the PDF export too (§12).
 - **Government holidays** (§11): a list for the selected year (Date / Day / Holiday) with add, rename and remove; import straight from Excel in the government notification's layout (`01-Jan-2026`, `26/01/2026`…); load the fixed-date national holidays.
@@ -145,6 +162,7 @@ and a round of fixes found by walking through every screen.
 - **Sample organisation**: Simon & Sons with 17 people across six departments, real designations, reporting managers, holidays and leave at every stage. The hosted preview's older placeholder people are renamed in place.
 
 ### Fixed
+
 - Casual and sick leave were credited twice to everyone set up by the installer (once at setup, again by the leave-year job), which is why balances read 24 instead of 12. Setup now records that the year was opened and pro-rates mid-year joiners like the job does; migration `0007` reverses the duplicate with a correcting ledger entry on existing databases.
 - The dashboard showed the manager field while leave actually went to the team lead; it now shows the reporting manager, and who the leave goes to when that differs.
 - The first leave rules took effect on the install date, so leave earlier in the year could not be recorded; they now start with the leave year.
@@ -154,6 +172,7 @@ and a round of fixes found by walking through every screen.
 - "Deactivate" on departments and teams used an add-person icon; "1 days"; the leave year read "2026–2027" for a calendar year; a nested database transaction could fail on SQLite and deadlock on Postgres.
 
 ### Changed
+
 - Rebuilt the local knowledge graph from current source: 1,223 nodes, 2,292 edges, 146 communities. Generated `public/` and `api/` bundles stay out via `.graphifyignore`. `graphify-out/` is not committed.
 
 ## 0.1.10 — 2026-09-21
@@ -168,6 +187,7 @@ and a round of fixes found by walking through every screen.
 - **Mobile number** on add/edit employee.
 
 ### Fixed
+
 - Hosted Vercel build: keep a committed `api/index.js` stub so Vercel CLI 59 can match `functions.api/index.js` before `vercel-bundle.mjs` overwrites it. Recent production deploys failed with “pattern doesn't match any Serverless Functions”.
 
 ## 0.1.9 — 2026-09-21
@@ -181,9 +201,11 @@ and a round of fixes found by walking through every screen.
 - **Approvals inbox** (`/approvals`): team leads, department heads and covers now see requests routed to them (previously only HR/admin saw the approval queue). Requesters see who their request is waiting on. Navigation is grouped by role with a pending-approvals badge.
 
 ### Changed
+
 - Added `.graphifyignore` so the knowledge graph skips generated build output (`public/`, `api/`, `dist/`). Minified bundles had dominated the most-connected nodes; the graph is now 1,130 nodes / 1,799 edges of real source and docs.
 
 ### Fixed
+
 - "My requests" ignored the status and search filters.
 - Server test runs crashed with too many parallel database workers; capped at two.
 
@@ -217,7 +239,7 @@ Vercel production (`sns-leave-os.vercel.app`) was last deployed from the CLI aga
   - **Department Breakdown**: Tracks department code, headcount, total days taken, average days per employee, request volume, and visual utilization share meters.
   - **Leave Type Distribution**: Color-tokened leave category pills, total days taken, request count, employee count, and percentage share progress bars.
   - **Employee Leave Balances**: Real-time search across name, code, department, or team, paired with custom `<Select>` dropdown filters for Department and Status. Displays employee code, department, team, `<StatusPill>`, entitlement days, taken days, bold color-coded remaining balance, and pending days badge.
-- **Multi-Sheet Excel Export (`/api/v1/reports/export.xlsx`)**: Integrated SheetJS (`xlsx`) to produce a structured, multi-tab `.xlsx` workbook containing *Executive Summary*, *Departments*, *Leave Types*, *Monthly Trends*, and *Employee Balances* with bold headers and auto-proportioned column widths.
+- **Multi-Sheet Excel Export (`/api/v1/reports/export.xlsx`)**: Integrated SheetJS (`xlsx`) to produce a structured, multi-tab `.xlsx` workbook containing _Executive Summary_, _Departments_, _Leave Types_, _Monthly Trends_, and _Employee Balances_ with bold headers and auto-proportioned column widths.
 - **Executive Vector PDF Export (`/api/v1/reports/export.pdf`)**: Server-side vector PDF generation using `pdf-lib` with Simon & Sons Leave OS header, reporting period metadata, KPI highlight cards, department summary table, leave type utilization table, and multi-page employee balance table with running footers and page counts.
 - **Clean Print Layout (`@media print`)**: Comprehensive print stylesheet hiding sidebar, navigation, search filters, and action buttons for clean browser printing.
 - **Local & Vercel Deployment Parity**: Both `xlsx` and `pdf-lib` are 100% pure JavaScript with zero native C++ binaries, bundled into `api/index.js` via esbuild for Vercel serverless while functioning 100% offline on the local office LAN.
@@ -290,7 +312,6 @@ lead's by their **department head**, a department head's by **HR**, and HR's by 
 - Hosted preview: an already-seeded Vercel/Supabase database now gains Sofia (department
   head) and the Engineering org on cold start. `seedOnEmpty` only runs once, so without
   this backfill the hierarchy sample people never appeared on the live preview.
-
 
 ## 0.1.4 — 2026-09-08
 
@@ -485,7 +506,6 @@ This is not a cloud product. Tear the preview down when verification is done (DW
 
 ## 0.1.3 — 2026-08-27
 
-
 Production-readiness pass. Details in `docs/IMPLEMENTATION-LOG.md`; register entries
 DW-52 … DW-63.
 
@@ -506,7 +526,7 @@ DW-52 … DW-63.
 
 ### Fixed — holiday calendar
 
-- **A date could hold a public, an optional, *and* a declared-working entry at once.** The
+- **A date could hold a public, an optional, _and_ a declared-working entry at once.** The
   unique constraint included `kind`, so re-marking a day added a row instead of replacing
   one and the calendar showed whichever was read first. Migration
   `0002_holiday_one_kind_per_date` enforces one entry per date; the route now upserts.

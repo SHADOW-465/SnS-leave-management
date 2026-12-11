@@ -7,6 +7,7 @@ import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@sns/ui/tokens.css';
 import '@sns/ui/product.css';
+import './pages.css';
 import { ApiError } from './api.js';
 import { App } from './App.js';
 import { installNumberInputFix } from './number-input.js';

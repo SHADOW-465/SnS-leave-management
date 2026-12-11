@@ -241,6 +241,7 @@ export function CalendarPage({ me }: { me: Me }) {
     );
   }
 
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const summary = describeSelection(picked, byDate);
 
   return (
@@ -329,15 +330,19 @@ export function CalendarPage({ me }: { me: Me }) {
                       pickedSet.has(cell) || (!picked.length && cell.endsWith('-01')) ? 0 : -1
                     }
                     onClick={(e) => onDayClick(cell, e)}
-                    className={cellClass(
+                    className={`${cellClass(
                       byDate.get(cell)?.kind,
                       isWeekend(cell),
                       pickedSet.has(cell),
-                    )}
+                    )}${cell === today ? ' is-today' : ''}`}
+                    aria-current={cell === today ? 'date' : undefined}
                   >
                     <span className="cal-num">{Number(cell.slice(8))}</span>
                     {byDate.get(cell) ? (
-                      <span className="cal-tag">{byDate.get(cell)!.name}</span>
+                      <>
+                        <span className="cal-tag">{byDate.get(cell)!.name}</span>
+                        <span className="cal-dot" aria-hidden />
+                      </>
                     ) : null}
                   </button>
                 ),
@@ -345,6 +350,9 @@ export function CalendarPage({ me }: { me: Me }) {
             </div>
           )}
           <ul className="cal-legend">
+            <li>
+              <span className="swatch is-today" aria-hidden /> Today
+            </li>
             <li>
               <span className="swatch is-public" aria-hidden /> Public holiday — not a working day
             </li>
@@ -467,16 +475,25 @@ export function CalendarPage({ me }: { me: Me }) {
                 Mark as optional holiday
               </Button>
               <Button
-                disabled={busy || !picked.some((d) => isWeekend(d) || byDate.has(d))}
-                title="Only weekends or existing holidays can change"
-                onClick={() => void apply('declared_working')}
+                disabled={busy}
+                onClick={() =>
+                  picked.some((d) => isWeekend(d) || byDate.has(d))
+                    ? void apply('declared_working')
+                    : setError(
+                        'These are already working days. Pick a weekend or a holiday to make it a working day.',
+                      )
+                }
               >
                 Make working day{picked.length > 1 ? 's' : ''}
               </Button>
               <Button
                 variant="danger"
-                disabled={busy || !picked.some((d) => byDate.has(d))}
-                onClick={() => void apply(null)}
+                disabled={busy}
+                onClick={() =>
+                  picked.some((d) => byDate.has(d))
+                    ? void apply(null)
+                    : setError('Nothing to undo: none of these days has been changed.')
+                }
               >
                 Back to normal
               </Button>
@@ -501,7 +518,7 @@ export function CalendarPage({ me }: { me: Me }) {
           ) : null}
 
           <p className="kicker" style={{ marginTop: 22 }}>
-            {monthLabel}
+            Holidays in {monthLabel}
           </p>
           {canEdit ? (
             <div className="cal-import">

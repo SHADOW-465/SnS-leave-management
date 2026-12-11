@@ -1,28 +1,50 @@
 :root {
-  --surface-canvas: #fbfbfa;
+  /* Surfaces */
+  --surface-canvas: #f7f7f5;
   --surface-default: #ffffff;
-  --surface-raised: #f6f6f3;
-  --surface-sunken: #f4f4f1;
-  --surface-selected: #e6e6ff;
-  --border-subtle: #deded6;
-  --border-default: #c8c8bd;
-  --border-strong: #96968c;
-  --text-primary: #16161a;
-  --text-secondary: #5c5c66;
-  --text-tertiary: #6b6b76;
-  --text-muted: #6b6b76;
+  --surface-raised: #f4f4f1;
+  --surface-sunken: #efefeb;
+  --surface-subtle: #f4f4f1;
+  --surface-selected: #eef2ff;
+
+  /* Borders */
+  --border-subtle: #e4e4de;
+  --border-default: #d0d0c8;
+  /* 3.26:1 on white: form-control outlines meet WCAG 1.4.11 (non-text contrast). */
+  --border-strong: #8f8f86;
+
+  /* Text */
+  --text-primary: #141418;
+  --text-secondary: #50505a;
+  --text-tertiary: #64646f;
+  --text-muted: #64646f;
   --text-on-accent: #ffffff;
+
+  /* Accent */
   --accent-default: #4f46e5;
-  --accent-hover: #3730a3;
-  --accent-subtle-bg: #e6e6ff;
-  --status-approved-fg: #17683a;
-  --status-approved-bg: #eef8f0;
-  --status-rejected-fg: #a3271b;
-  --status-rejected-bg: #fdeaea;
-  --status-pending-fg: #8a6116;
-  --status-pending-bg: #fff8e6;
-  --status-neutral-fg: #5c5c66;
-  --status-neutral-bg: #efefeb;
+  --accent-hover: #4338ca;
+  --accent-subtle-bg: #eef2ff;
+  --accent-subtle-border: #c7d2fe;
+  --accent-subtle-fg: #3730a3;
+  --brand-primary: var(--accent-default);
+  --accent-primary: var(--accent-default);
+  --accent: var(--accent-default);
+
+  /* Semantic Status */
+  --status-approved-fg: #15693a;
+  --status-approved-bg: #edf8f1;
+  --status-approved-border: #bce3ca;
+  --status-rejected-fg: #b42318;
+  --status-rejected-bg: #fef2f2;
+  --status-rejected-border: #f5c6c4;
+  --status-pending-fg: #92570e;
+  --status-pending-bg: #fef9e7;
+  --status-pending-border: #f0d799;
+  --status-neutral-fg: #50505a;
+  --status-neutral-bg: #f0f0ec;
+  --status-neutral-border: #deded6;
+
+  /* Typography */
   /* 'Instrument Sans Variable' is the family name the @fontsource-variable package
      registers. Asking only for 'Instrument Sans' silently fell through to the system
      sans-serif, which is why the interface did not look like the design reference. */
@@ -38,6 +60,8 @@
   --text-4xl: 38px;
   --leading-tight: 1.15;
   --leading-normal: 1.55;
+
+  /* Spacing */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -47,14 +71,26 @@
   --space-8: 32px;
   --space-10: 40px;
   --space-14: 56px;
+
+  /* Radius */
   --radius-sm: 5px;
   --radius-md: 8px;
   --radius-lg: 10px;
   --radius-full: 999px;
-  --shadow-sm: 0 1px 2px rgba(22, 22, 26, 0.06);
-  --shadow-md: 0 4px 12px rgba(22, 22, 26, 0.08);
-  --control-height: 42px;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(20, 20, 24, 0.05);
+  --shadow-md: 0 6px 18px rgba(20, 20, 24, 0.09);
+
+  /* Controls & Z-Index Scale */
+  --control-height: 40px;
   --focus-ring: 3px solid var(--accent-default);
+  --z-sticky: 20;
+  --z-topbar: 40;
+  --z-dropdown: 60;
+  --z-drawer: 70;
+  --z-modal: 80;
+  --z-toast: 90;
 }
 
 *,
@@ -62,35 +98,39 @@
 *::after {
   box-sizing: border-box;
 }
+
 html,
 body,
 #root {
   margin: 0;
   min-height: 100%;
-  scrollbar-width: none !important;
-  -ms-overflow-style: none !important;
 }
 
 html {
   scroll-behavior: smooth;
 }
 
-/* Hide scrollbars universally across all browsers while retaining full scroll physics */
 * {
-  scrollbar-width: none !important;
-  -ms-overflow-style: none !important;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-default) transparent;
 }
 
 *::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  background: transparent !important;
+  width: 7px;
+  height: 7px;
 }
 
-*::-webkit-scrollbar-thumb,
 *::-webkit-scrollbar-track {
-  display: none !important;
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: var(--radius-full);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
 }
 
 body {
@@ -100,16 +140,25 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading-normal);
   -webkit-font-smoothing: antialiased;
-  -webkit-overflow-scrolling: touch;
+  overflow-x: hidden;
 }
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
 a {
   color: var(--accent-default);
   text-decoration: none;
 }
+
 a:hover {
   color: var(--accent-hover);
   text-decoration: underline;
 }
+
 button,
 input,
 select,
@@ -117,11 +166,19 @@ textarea {
   font: inherit;
   color: inherit;
 }
+
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* Browser defaults vary (Chrome #757575, Firefox 54% opacity); this is 5.8:1 on white. */
+::placeholder {
+  color: var(--text-tertiary);
+  opacity: 1;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -133,7 +190,11 @@ textarea {
   white-space: nowrap;
   border: 0;
 }
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   * {
     animation: none !important;
     transition: none !important;

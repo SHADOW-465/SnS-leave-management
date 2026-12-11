@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { Button, Select, StatusPill, Skeleton, EmptyState, ErrorState } from '@sns/ui';
 import {
@@ -111,9 +111,11 @@ export function ReportsPage() {
   const [payrollMonth, setPayrollMonth] = useState(now.getMonth() + 1);
 
   const qs = `year=${payrollYear}&month=${payrollMonth}`;
-  const { data, isPending, isError, error, refetch } = useQuery<ReportsResponse>({
+  const { data, isPending, isError, error, refetch, isFetching } = useQuery<ReportsResponse>({
     queryKey: ['reports', payrollYear, payrollMonth],
     queryFn: () => api<ReportsResponse>(`/api/v1/reports?${qs}`),
+    // Changing the month keeps the page on screen while the new figures load.
+    placeholderData: keepPreviousData,
   });
 
   const departmentOptions = useMemo(() => {
@@ -182,59 +184,90 @@ export function ReportsPage() {
       {/* Header & Export Actions Bar */}
       <div className="reports-header-row">
         <div className="reports-title-area">
-          <h1 className="reports-title">
-            <BarChart3 size={24} style={{ color: 'var(--accent-default, #3b82f6)' }} />
-            Reports & Analytics
-          </h1>
           <p className="reports-subtitle">
-            Executive leave metrics, department utilization, leave balances, and audit compliance.
+            Leave taken, balances and the payroll month. Exports use the month chosen here.
           </p>
-          <div className="reports-period-badge">
-            <Calendar size={13} />
-            <span>Reporting Period: {period?.label ?? 'Active Period'}</span>
+          <div className="reports-period-picker">
+            <div className="reports-period-badge">
+              <Calendar size={13} aria-hidden />
+              <span>Leave year: {period?.label ?? 'current'}</span>
+            </div>
+            <Select
+              size="sm"
+              aria-label="Payroll month"
+              value={String(payrollMonth)}
+              onChange={(v) => setPayrollMonth(Number(v))}
+              options={Array.from({ length: 12 }, (_, i) => ({
+                value: String(i + 1),
+                label: new Date(Date.UTC(2026, i, 1)).toLocaleString('en-GB', {
+                  month: 'long',
+                  timeZone: 'UTC',
+                }),
+              }))}
+            />
+            <Select
+              size="sm"
+              aria-label="Payroll year"
+              value={String(payrollYear)}
+              onChange={(v) => setPayrollYear(Number(v))}
+              options={[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map(
+                (y) => ({ value: String(y), label: String(y) }),
+              )}
+            />
+            {isFetching ? (
+              <span className="note" role="status" style={{ margin: 0 }}>
+                Updating…
+              </span>
+            ) : null}
           </div>
         </div>
 
-        <div className="reports-actions-group">
-          <a
-            href={`/api/v1/reports/export.xlsx?${qs}`}
-            download="leave-report.xlsx"
-            className="reports-export-btn reports-export-excel"
-            title="Download detailed multi-sheet Excel spreadsheet with all tables and metrics"
-          >
-            <FileSpreadsheet size={15} />
-            <span>Export Excel (.xlsx)</span>
-          </a>
+        <div>
+          <div className="reports-actions-group">
+            <a
+              href={`/api/v1/reports/export.xlsx?${qs}`}
+              download="leave-report.xlsx"
+              className="reports-export-btn reports-export-excel"
+              title="Excel workbook: summary, departments, leave types, monthly trend, balances and payroll"
+            >
+              <FileSpreadsheet size={15} aria-hidden />
+              <span>Excel workbook</span>
+            </a>
 
-          <a
-            href={`/api/v1/reports/export.pdf?${qs}`}
-            download="leave-report.pdf"
-            className="reports-export-btn reports-export-pdf"
-            title="Download formatted executive PDF summary report"
-          >
-            <FileText size={15} />
-            <span>Export PDF (.pdf)</span>
-          </a>
+            <a
+              href={`/api/v1/reports/export.pdf?${qs}`}
+              download="leave-report.pdf"
+              className="reports-export-btn reports-export-pdf"
+              title="PDF summary to print or share"
+            >
+              <FileText size={15} aria-hidden />
+              <span>PDF summary</span>
+            </a>
 
-          <a
-            href={`/api/v1/reports/export.csv?${qs}`}
-            download="leave-report.csv"
-            className="reports-export-btn reports-export-csv"
-            title="Download CSV of employee balances"
-          >
-            <Download size={15} />
-            <span>CSV</span>
-          </a>
+            <a
+              href={`/api/v1/reports/export.csv?${qs}`}
+              download="leave-report.csv"
+              className="reports-export-btn reports-export-csv"
+              title="CSV: payroll month, then each person's leave balance"
+            >
+              <Download size={15} aria-hidden />
+              <span>CSV</span>
+            </a>
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="reports-export-btn reports-export-csv"
-            title="Print or save this report via browser print"
-          >
-            <Printer size={15} />
-            <span>Print</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="reports-export-btn reports-export-csv"
+              title="Print what is on screen"
+            >
+              <Printer size={15} aria-hidden />
+              <span>Print</span>
+            </button>
+          </div>
+          <p className="reports-export-help">
+            Excel has every table in its own sheet. PDF is a summary for sharing. CSV has the
+            payroll month and each person&rsquo;s balance. All three cover {data.payroll.label}.
+          </p>
         </div>
       </div>
 
@@ -321,7 +354,7 @@ export function ReportsPage() {
           <p className="reports-kpi-val" style={{ fontSize: '20px' }}>
             {summary.mostUsedLeaveType}
           </p>
-          <p className="reports-kpi-note">{summary.selfApprovalsCount} self-approvals (DW-32)</p>
+          <p className="reports-kpi-note">{summary.selfApprovalsCount} self-approvals recorded</p>
         </div>
       </div>
 
@@ -1254,29 +1287,8 @@ export function ReportsPage() {
                 </h2>
                 <p className="dim" style={{ fontSize: '13px', margin: '2px 0 0 0' }}>
                   Opening + earned − used = closing. Pending is shown and is not deducted until
-                  approval.
+                  approval. Change the month at the top of the page.
                 </p>
-              </div>
-              <div style={{ display: 'flex', gap: 8, minWidth: 280 }}>
-                <Select
-                  value={String(payrollMonth)}
-                  onChange={(v) => setPayrollMonth(Number(v))}
-                  options={Array.from({ length: 12 }, (_, i) => ({
-                    value: String(i + 1),
-                    label: new Date(Date.UTC(2026, i, 1)).toLocaleString('en-GB', {
-                      month: 'long',
-                      timeZone: 'UTC',
-                    }),
-                  }))}
-                />
-                <Select
-                  value={String(payrollYear)}
-                  onChange={(v) => setPayrollYear(Number(v))}
-                  options={[payrollYear - 1, payrollYear, payrollYear + 1].map((y) => ({
-                    value: String(y),
-                    label: String(y),
-                  }))}
-                />
               </div>
             </div>
             {data.payroll.rows.length === 0 ? (
